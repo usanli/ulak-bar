@@ -1,0 +1,1 @@
+We are in plan mode: I want a plan before anything changes. The commands only look around. Read what you need, ask me when something is unclear, then give the plan as ordinary text: the files to change, what changes in each, and how to check the result. I switch the mode when I want it carried out.

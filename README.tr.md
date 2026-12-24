@@ -11,8 +11,11 @@
 
 **Ulak Bar** menü çubuğunuzda durur ve tarayıcınızdaki Copilot sohbetini, Mac'inizdeki bir klasörde çalışan bir kodlama asistanına dönüştürür. Copilot dosyalarınızı okur, değiştirir ve komut çalıştırır; siz sohbetten hiç ayrılmazsınız. Ne zaman yapıştıracağınızı güvercin söyler.
 
+<p align="center"><img src="docs/images/panel-tr.png" width="880" alt="Ulak Bar paneli: durum, mod seçimi, klasörler ve ayarlar"></p>
+
 - **API anahtarı da tarayıcı eklentisi de gerekmez.** Zaten kullandığınız sohbetle çalışır.
 - **Her şey tek yerde.** Yapıştır, kopyala, yapıştır. Terminal yok, ikinci pencere yok.
+- **Sohbet sohbet gibi kalır.** Copilot normal yazıyla konuşur; yalnızca bilgisayarınızda bir şey yapılacaksa tek bir komut bloğu ekler.
 - **Karar sizin.** İzin gerektiren bir komutu çalıştırmadan veya bir dosyayı silmeden önce size sorar.
 - **Küçük ve açık.** Yaklaşık 1 MB'lık bir Mac uygulaması; kaynak kodunun tamamı burada.
 
@@ -74,33 +77,62 @@ Testler: `./app/test.sh`.
 
 ## Nasıl kullanılır
 
-<p align="center"><img src="docs/images/steps-tr.svg" width="880" alt="Dört adım: klasörü seç, yapıştır ve yaz, cevabı kopyala, tekrar yapıştır"></p>
+<p align="center"><img src="docs/images/steps-tr.svg" width="880" alt="Dört adım: klasörü seç, yapıştır ve yaz, komut bloğunu kopyala, sonucu yapıştır"></p>
 
-1. **Klasörü seçin.** Menü çubuğundaki güvercine, sonra **Klasör seç ve başla…** satırına tıklayın. İlk metin sizin için kopyalanır.
-2. **Yapıştırın ve yazın.** Güvercin **Yapıştır + yaz** dediğinde yeni bir Copilot sohbetine yapıştırın (<kbd>⌘</kbd><kbd>V</kbd>), ne istediğinizi yapıştırdığınız metnin altına yazın ve gönderin.
-3. **Cevabı kopyalayın.** Copilot bitirince cevabın altındaki kopyala düğmesine basın. Ulak Bar bunu fark eder, işi klasörünüzde yapar ve sıradaki metni kopyalar.
-4. **Tekrar yapıştırın.** Güvercin turuncu olup **Yapıştır** dediğinde yapıştırıp gönderin. Yeşil olana kadar 3. ve 4. adımı tekrarlayın.
+1. **Klasörü seçin.** Menü çubuğundaki güvercine, sonra **Klasör seç ve başla** düğmesine tıklayın. İlk metin sizin için kopyalanır.
+2. **Yapıştırın ve yazın.** Güvercin **Yapıştır + yaz** dediğinde yeni bir Copilot sohbetine yapıştırın (<kbd>⌘</kbd><kbd>V</kbd>), ne istediğinizi en alta yazın ve gönderin.
+3. **Komut bloğunu kopyalayın.** Copilot'un bilgisayarınızda bir işi varsa cevabın sonunda bir kod bloğu olur. Bloğu veya cevabın tamamını kopyalayın. Ulak Bar bunu fark eder, işi klasörünüzde yapar ve sonucu kopyalar.
+4. **Sonucu yapıştırın.** Güvercin turuncu olup **Yapıştır** dediğinde yapıştırıp gönderin. Copilot kaldığı yerden sürdürür.
 
-Sonraki görev için <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd> tuşlarına basın ve 2. adımdan devam edin.
+### Sohbete nasıl devam ederim?
+
+**Aynı sohbete yazmaya devam edin.** İş bitince basmanız gereken bir düğme yoktur.
+
+| Durum | Yapılacak |
+|---|---|
+| Copilot düz yazıyla cevap verdi | Kopyalamayın. Sorunuzu veya sonraki işi doğrudan sohbete yazın. |
+| Cevapta komut bloğu var | Kopyalayın, güvercin turuncu olunca yapıştırın. |
+| Uygulamayı veya Mac'i kapattınız | Panelden aynı klasörü seçin ve aynı Copilot sohbetine yazmaya devam edin. |
+| Sohbet çok uzadı | **Yeni sohbete taşı**: ilerlemeyi özetleyen metni yeni bir Copilot sohbetine yapıştırıp ne istediğinizi yazın. |
+| Bambaşka bir işe geçiyorsunuz | **Sıfırdan başla**, sonra yeni bir Copilot sohbeti. |
+
+### Modlar
+
+| Mod | Copilot ne yapabilir |
+|---|---|
+| **Sor** | Yalnızca okur ve cevap verir. |
+| **Planla** | Okur ve plan çıkarır; dosya değiştirmez. |
+| **Düzenle** | Dosyaları değiştirir ve komut çalıştırır; gerektiğinde izin ister. |
+| **Otomatik** | Aynısını, ayrıntıları size sormadan yapar. Komut izinleri aynı kalır. |
+
+Modu sohbetin ortasında değiştirirseniz yeni kuralları içeren bir metin kopyalanır: yapıştırın, altına ne istediğinizi yazın.
+
+### Ayarlar
+
+Paneldeki dişli simgesi:
+
+- **Giriş ve çıkış uzunluğu**: Copilot'a giden metnin ve Copilot'un cevabının en fazla kaç karakter olacağı. **Seç veya ölç** menüsünde hazır değerler ve sohbetinizin gerçek sınırını bulan bir ölçüm vardır.
+- **Komut çıktısı** ve **tek dosya** uzunluğu.
+- Bildirimler ve Mac açılınca başlatma.
 
 > [!TIP]
 > Önce git altında olan küçük bir klasörde deneyin. Örnek görevler: "Bu proje ne yapıyor, anlat" veya "calc.py için bir test ekle".
 
 ### Güvercin ne söylüyor?
 
-<p align="center"><img src="docs/images/states-tr.svg" width="880" alt="Güvercinin halleri: boşta, çalışıyor, yapıştır, yapıştır ve yaz, izin, bitti, bakman gerekiyor"></p>
+<p align="center"><img src="docs/images/states-tr.svg" width="880" alt="Güvercinin halleri: boşta, çalışıyor, yapıştır, yapıştır ve yaz, izin, sohbete devam et, bakman gerekiyor"></p>
 
 ### İzin istediğinde
 
-<p align="center"><img src="docs/images/permission-tr.png" width="448" alt="İzin penceresi: komut ve Reddet, Bu oturumda hep izin ver, İzin ver düğmeleri"></p>
+<p align="center"><img src="docs/images/permission-tr.png" width="448" alt="İzin penceresi: komut ve Reddet, Bu oturumda hep, İzin ver düğmeleri"></p>
 
-Küçük bir pencere tam olarak ne yapılacağını gösterir. Yalnızca tıklayarak cevap verilir: sohbette Enter'a basmak hiçbir şeye izin vermez.
+Küçük bir pencere tam olarak ne yapılacağını gösterir. Panelden de cevap verebilirsiniz. Yalnızca tıklayarak cevap verilir: sohbette Enter'a basmak hiçbir şeye izin vermez.
 
 ### Kısayol
 
 | Tuşlar | Ne yapar |
 |---|---|
-| <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd> | Görev bittiyse yenisini hazırlar. Yapıştırılacak metin bekliyorsa onu tekrar kopyalar. |
+| <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd> | Yapıştırılacak metni tekrar kopyalar. |
 
 ## Güvenlik ve gizlilik
 
@@ -115,9 +147,11 @@ Küçük bir pencere tam olarak ne yapılacağını gösterir. Yalnızca tıklay
 |---|---|
 | Menü çubuğunda güvercin yok | Menü çubuğu dolmuş olabilir: başka bir menü çubuğu uygulamasını kapatın veya Ulak Bar'ı yeniden açın. |
 | "Python bulunamadı" | `brew install python@3.13` çalıştırın, sonra yeniden başlayın. |
-| Kopyaladınız ama güvercin hâlâ turuncu | Metni seçerek değil, sohbetin kopyala düğmesiyle cevabın tamamını kopyalayın. |
+| Komut bloğunu kopyaladınız ama güvercin değişmedi | Metni seçerek değil, bloğun veya cevabın kopyala düğmesiyle kopyalayın. |
+| Copilot komut bloğu yazmayı unuttu | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd> ile metni tekrar kopyalayıp yapıştırın; kuralları hatırlatır. |
+| Cevaplar yarıda kesiliyor | Ayarlar'da çıkış uzunluğunu küçültün veya ölçün. |
 | Yapıştırılacak metni kaybettiniz | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd> tuşlarına basın; tekrar kopyalanır. |
-| Sarı güvercin ve **!** | Tıklayın. Menü ne olduğunu söyler ve **Devam et** seçeneğini sunar. |
+| Sarı güvercin ve **!** | Tıklayın. Panel ne olduğunu söyler ve **Devam et** seçeneğini sunar. |
 
 ## Kaldırma
 
@@ -130,8 +164,9 @@ Homebrew ile kurduysanız: `brew uninstall --cask ulak-bar`.
 ## Sınırlar
 
 - Yapıştırma ve kopyalama sizdedir; Ulak Bar tarayıcınızda tıklama yapmaz.
-- Aynı anda tek klasör ve tek görev.
-- Tarayıcıda yeni bir sohbet açarsanız görevinizi tekrar yazın.
+- Aynı anda tek klasör.
+- Sohbete kendi yazdıklarınızı Ulak Bar görmez. Yeni sohbete taşırken yaptığı işleri aktarır, sizin mesajlarınızı aktarmaz.
+- Bir pano yöneticisi kullanıyorsanız yapıştırdığınız fark edilmeyebilir; güvercin turuncu kalır ama kopyalama yine çalışır.
 
 ## Lisans
 

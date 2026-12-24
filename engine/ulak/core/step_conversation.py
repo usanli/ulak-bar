@@ -212,6 +212,20 @@ class ConversationMixin(MachineCore):
         folder = self.session.dir / IMAGES_FOLDER
         return [folder / name for name in self._turn_image_names(turn_id)]
 
+    def switch_mode(self, mode: Mode) -> None:
+        """Change the mode while a request waits for its reply.
+
+        That request is dropped; the next one is a bootstrap, which carries
+        the new mode's rules and the progress so far. Elsewhere `set_mode`.
+        """
+        if self.state.state in _OPEN_FOR_USER:
+            self.set_mode(mode)
+            return
+        if mode not in typing.get_args(Mode):
+            raise UlakError(f"unknown mode {mode!r}")
+        self.new_chat()
+        self._change_mode(mode)
+
     def set_mode(self, mode: Mode) -> None:
         """Change the session's mode in NEW or IDLE; logs `mode_changed` (ADR 0029).
 
@@ -229,6 +243,10 @@ class ConversationMixin(MachineCore):
                 f"session {self.session.id} is {state.state}: the mode can change before the "
                 "first request or once the model has finished a message"
             )
+        self._change_mode(mode)
+
+    def _change_mode(self, mode: Mode) -> None:
+        state = self.state
         if mode == state.mode:
             return
         before = state.mode

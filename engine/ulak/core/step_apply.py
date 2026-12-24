@@ -16,6 +16,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ulak.core.baseline import Revert, baseline_entry, reverts_of_write
+from ulak.core.config import plain_replies
 from ulak.core.edit.applier import Applier, added_markup, and_list, markup_warning
 from ulak.core.edit.matcher import escape_at_line
 from ulak.core.gitinfo import GitInfo
@@ -178,7 +179,8 @@ class ApplyMixin(MachineCore):
         if not reply.actions and not any(p.block_index is not None for p in reply.problems):
             # docs/protocol.md 1.10: prose, a plain code block or a diff gives
             # zero actions; the user and the model are told so.
-            problems.append(NO_ACTIONS)
+            if not (plain_replies(self.config) and not reply.problems):
+                problems.append(NO_ACTIONS)
         self.session.append_event(
             "reply_received",
             turn=turn_id,
@@ -230,6 +232,9 @@ class ApplyMixin(MachineCore):
         self._save()
         if not prepare_next:
             return applied
+        if plain_replies(self.config) and not reply.actions and not problems:
+            # Nothing to carry out: the prose is the answer, and the user speaks next.
+            return self._end_message("DONE", self._redact(reply.prose.strip()))
         return self._decide(ask_on_failed_checks=True)
 
     def _apply(

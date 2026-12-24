@@ -4,6 +4,7 @@ import Foundation
 public struct ServerState: Decodable, Equatable {
     public struct Session: Decodable, Equatable {
         public var id: String
+        public var mode: String?
         public init(id: String) { self.id = id }
     }
 
@@ -44,6 +45,7 @@ public struct ServerState: Decodable, Equatable {
     public var relay: Relay?
     public var request: String?
     public var prompt: Prompt?
+    public var measure: Measure?
 
     public init(
         root: String, needsFolder: Bool = false, phase: String, busy: Bool = false,
@@ -62,7 +64,7 @@ public struct ServerState: Decodable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case root, phase, busy, waiting, session, relay, request, prompt
+        case root, phase, busy, waiting, session, relay, request, prompt, measure
         case needsFolder = "needs_folder"
     }
 }
@@ -78,6 +80,27 @@ public struct Block: Decodable, Equatable {
         self.text = text
     }
 }
+
+/// An open size check; `result` once the chat's answer was read.
+public struct Measure: Decodable, Equatable {
+    public struct Result: Decodable, Equatable {
+        public var measured: Int
+        public var suggested: Int
+    }
+    public var what: String
+    public var result: Result?
+}
+
+/// The sizes a user can set, by ulak's names: request, reply, output and file.
+public struct Sizes: Decodable, Equatable {
+    struct Value: Decodable, Equatable { var value: Int }
+    var values: [String: Value]
+    var other: [String: Int]
+
+    public subscript(_ what: String) -> Int? { values[what]?.value ?? other[what] }
+}
+
+struct Settings: Decodable { var limits: Sizes }
 
 public struct PollResult: Decodable {
     public var version: Int

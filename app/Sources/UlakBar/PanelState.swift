@@ -1,0 +1,128 @@
+import SwiftUI
+import UlakBarCore
+
+/// What the panel shows and what its buttons do. The app fills it in.
+@MainActor
+final class PanelState: ObservableObject {
+    enum Page { case main, settings }
+
+    @Published var page = Page.main
+    @Published var light = Light.off
+    @Published var detail = ""
+    @Published var prompt: ServerState.Prompt?
+    @Published var folder: String?
+    @Published var recent: [String] = []
+    /// The folders whose chat can go on.
+    @Published var kept: Set<String> = []
+    @Published var mode = UlakBarCore.Mode.edit
+    /// The mode and the chat can change now.
+    @Published var settled = true
+    @Published var notifications = true
+    @Published var atLogin = false
+
+    var answer: (String) -> Void = { _ in }
+    var next: () -> Void = {}
+    var choose: () -> Void = {}
+    var start: (String) -> Void = { _ in }
+    var startOver: () -> Void = {}
+    var newChat: () -> Void = {}
+    var setMode: (UlakBarCore.Mode) -> Void = { _ in }
+    var setNotifications: (Bool) -> Void = { _ in }
+    var setAtLogin: (Bool) -> Void = { _ in }
+    var stop: () -> Void = {}
+    var quit: () -> Void = {}
+}
+
+/// The words for a light, in the menu bar, the notifications and the panel.
+extension Light {
+    var colour: NSColor? {
+        switch self {
+        case .off, .working: return nil
+        case .reply: return .systemGreen
+        case .paste, .pasteAndType: return .systemOrange
+        case .approval: return .systemRed
+        case .trouble: return .systemYellow
+        }
+    }
+
+    /// Beside the icon in the menu bar, and in the panel's badge.
+    var label: String {
+        switch self {
+        case .off: return ""
+        case .working: return "…"
+        case .paste: return words("Yapıştır", "Paste")
+        case .pasteAndType: return words("Yapıştır + yaz", "Paste + type")
+        case .reply: return ""
+        case .approval: return words("İzin", "Allow?")
+        case .trouble: return "!"
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .off: return words("Bir klasör seç", "Choose a folder")
+        case .working: return words("Ulak çalışıyor", "Ulak is working")
+        case .paste: return words("Copilot'a yapıştır ve gönder", "Paste into Copilot and send")
+        case .pasteAndType: return words("Yapıştır, altına yaz, gönder", "Paste, type below it, send")
+        case .reply: return words("Sohbete devam et", "Go on with the chat")
+        case .approval: return words("İznin gerekiyor", "Needs your permission")
+        case .trouble: return words("Bakman gerekiyor", "Needs a look")
+        }
+    }
+
+    var help: String {
+        switch self {
+        case .off:
+            return words(
+                "Copilot sohbetin seçtiğin klasörde çalışır: dosya okur, düzenler, komut çalıştırır.",
+                "Your Copilot chat works in the folder: it reads and edits files and runs commands.")
+        case .working:
+            return words("Birazdan sıradaki metin hazır olur.", "The next text is ready in a moment.")
+        case .paste:
+            return words(
+                "Sonuçlar panoda. Sohbete ⌘V ile yapıştır; altına bir şey yazman gerekmez.",
+                "The results are on the clipboard. Paste them with ⌘V; you need not add anything.")
+        case .pasteAndType:
+            return words(
+                "Metin panoda. ⌘V ile yapıştır, ne istediğini en altına yaz ve gönder.",
+                "The text is on the clipboard. Paste it with ⌘V and write what you want below it.")
+        case .reply:
+            return words(
+                "Aynı sohbete istediğin gibi yaz. Cevapta kod bloğu varsa kopyala, gerisini Ulak yapar.",
+                "Write in the same chat as you like. When a reply has a command block, copy it.")
+        case .approval:
+            return words(
+                "Model bilgisayarında bunu yapmak istiyor:",
+                "The model wants to do this on your computer:")
+        case .trouble: return ""
+        }
+    }
+}
+
+extension UlakBarCore.Mode {
+    var name: String {
+        switch self {
+        case .ask: return words("Sor", "Ask")
+        case .plan: return words("Planla", "Plan")
+        case .edit: return words("Düzenle", "Edit")
+        case .auto: return words("Otomatik", "Auto")
+        }
+    }
+
+    var help: String {
+        switch self {
+        case .ask:
+            return words("Yalnızca okur ve cevap verir.", "Only reads, and answers.")
+        case .plan:
+            return words("Okur ve plan çıkarır, dosya değiştirmez.", "Reads and plans, changes nothing.")
+        case .edit:
+            return words(
+                "Dosyaları değiştirir ve komut çalıştırır; gerektiğinde izin ister.",
+                "Changes files and runs commands; asks for permission when it is needed.")
+        case .auto:
+            return words(
+                "Ayrıntıları sormadan işi bitirmeye çalışır; komut izinleri aynı kalır.",
+                "Works on without asking about details; commands need the same permission.")
+        }
+    }
+}

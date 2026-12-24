@@ -36,12 +36,20 @@ class SizesMixin(SessionCore):
 
     def _limit_set(self, payload: Mapping[str, Any]) -> None:
         what = str(payload.get("what", ""))
-        if what not in limits.KEYS:
-            raise UlakError(f"unknown size {what!r}; request or reply")
+        if what not in limits.KEYS and what not in limits.OTHER_KEYS:
+            names = ", ".join([*limits.KEYS, *limits.OTHER_KEYS])
+            raise UlakError(f"unknown size {what!r}; one of {names}")
         value = limits.resolve_value(str(payload.get("value", "")))
-        config, path, warning = limits.apply_setting(
-            self.config, self.backend, self.global_dir, self.root, what, value
-        )
+        if what in limits.KEYS:
+            label = limits.LABELS[what]
+            config, path, warning = limits.apply_setting(
+                self.config, self.backend, self.global_dir, self.root, what, value
+            )
+        else:
+            label = limits.OTHER_KEYS[what]
+            config, path, warning = limits.apply_other(
+                self.config, self.global_dir, self.root, what, value
+            )
         with self.cond:
             self.config = config
             self._measure = None
@@ -50,7 +58,7 @@ class SizesMixin(SessionCore):
         self._reload()
         self.add(
             "command",
-            f"{limits.LABELS[what]}: {value:,} characters, saved in {path}",
+            f"{label}: {value:,} characters, saved in {path}",
             command="limits",
         )
         if warning is not None:

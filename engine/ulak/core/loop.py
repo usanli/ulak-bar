@@ -112,6 +112,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Protocol, cast
 
+from ulak.core.config import plain_replies
 from ulak.core.context.builder import ContextBuilder
 from ulak.core.context.ignore import IgnoreRules
 from ulak.core.context.ledger import Ledger
@@ -397,7 +398,9 @@ def make_machine(
     # state.json tags an action with its class name; two classes under one
     # name would come back as the wrong one in a later process.
     action_types(registry)
-    templates = Templates(root, global_dir, backend.spec.name)
+    templates = Templates(
+        root, global_dir, backend.spec.name, plain=plain_replies(config)
+    )
     if hasattr(backend.codec, "templates"):
         # The text codec takes its templates from the composition root (M1.7).
         cast(_UsesTemplates, backend.codec).templates = templates

@@ -1,25 +1,44 @@
 import AppKit
+import ServiceManagement
+import SwiftUI
 import UlakBarCore
 import UserNotifications
 
 @MainActor
-final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
+final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotificationCenterDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let driver = Driver()
-    private var panel: ApprovalPanel?
+    private let clipboard = Clipboard()
+    private let state = PanelState()
+    private let sizes = SizeSettings()
+    private let popover = NSPopover()
+    private var approval: ApprovalPanel?
     private var hotKey: HotKey?
-    private var seenClipboard = NSPasteboard.general.changeCount
     private var shown: Light?
     private var blink: Timer?
+    private var clicks: Any?
+    private var closedAt = Date.distantPast
+    private let defaults = UserDefaults.standard
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        let menu = NSMenu()
-        menu.delegate = self
-        item.menu = menu
-        panel = ApprovalPanel { [weak self] in self?.driver.answer($0) }
-        hotKey = HotKey { [weak self] in self?.next() }
-        driver.place = { [weak self] in self?.place($0) }
+        defaults.register(defaults: ["notifications": true])
+        item.button?.target = self
+        item.button?.action = #selector(toggle)
+        popover.behavior = .applicationDefined
+        popover.animates = false
+        popover.delegate = self
+        let content = NSHostingController(rootView: PanelView(state: state, sizes: sizes))
+        content.sizingOptions = .preferredContentSize
+        popover.contentViewController = content
+        connect()
+        approval = ApprovalPanel { [weak self] in self?.driver.answer($0) }
+        hotKey = HotKey { [weak self] in self?.driver.press() }
+        driver.place = { [weak self] in self?.clipboard.place($0) }
         driver.changed = { [weak self] in self?.refresh() }
+        clipboard.pasted = { [weak self] in
+            guard let self, self.sizes.measuring == .no else { return }
+            self.driver.pasted()
+        }
         UNUserNotificationCenter.current().delegate = self
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
         let timer = Timer(timeInterval: 0.4, repeats: true) { [weak self] _ in
@@ -27,35 +46,121 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         }
         RunLoop.main.add(timer, forMode: .common)
         refresh()
+        // The first start shows where the app lives, once the icon has its place.
+        if recent.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                if !self.popover.isShown { self.toggle() }
+            }
+        }
     }
 
-    func applicationWillTerminate(_ notification: Notification) { driver.stop() }
+    func applicationWillTerminate(_ notification: Notification) {
+        driver.stop()
+        sizes.stopMeasuring()
+        sizes.close()
+    }
+
+    private func connect() {
+        state.mode = defaults.string(forKey: "mode").flatMap(Mode.init(rawValue:)) ?? .edit
+        state.notifications = defaults.bool(forKey: "notifications")
+        state.answer = { [weak self] in self?.driver.answer($0) }
+        state.next = { [weak self] in self?.driver.press() }
+        state.choose = { [weak self] in self?.choose() }
+        state.start = { [weak self] in self?.open($0) }
+        state.startOver = { [weak self] in
+            guard let self, let folder = self.driver.folder else { return }
+            self.open(folder, afresh: true)
+        }
+        state.newChat = { [weak self] in self?.driver.newChat() }
+        state.setMode = { [weak self] mode in
+            guard let self else { return }
+            if self.driver.folder != nil { self.driver.setMode(mode) } else { self.state.mode = mode }
+            self.defaults.set(self.state.mode.rawValue, forKey: "mode")
+        }
+        state.setNotifications = { [weak self] on in
+            self?.state.notifications = on
+            self?.defaults.set(on, forKey: "notifications")
+        }
+        state.setAtLogin = { [weak self] on in
+            do {
+                try on ? SMAppService.mainApp.register() : SMAppService.mainApp.unregister()
+            } catch { NSSound.beep() }
+            self?.state.atLogin = SMAppService.mainApp.status == .enabled
+        }
+        state.stop = { [weak self] in self?.driver.stop() }
+        state.quit = { NSApp.terminate(nil) }
+        sizes.place = { [weak self] in self?.clipboard.place($0) }
+        sizes.changed = { [weak self] in self?.driver.setSize($0, $1) }
+        sizes.measured = { [weak self] in
+            guard let self else { return }
+            // The check took the place of a text that is still to be pasted.
+            if [.paste, .pasteAndType].contains(self.driver.flow.light) { self.driver.press() }
+            if case .done(_, _, let suggested) = self.sizes.measuring {
+                self.notify(
+                    words("Ölçüm bitti", "Measured"),
+                    words("Yeni uzunluk: ", "New length: ") + number(suggested))
+            }
+        }
+    }
+
+    // The panel
+
+    @objc private func toggle() {
+        if popover.isShown {
+            popover.close()
+            return
+        }
+        // The click on the icon that closed the panel does not open it again.
+        guard let button = item.button, Date().timeIntervalSince(closedAt) > 0.3 else { return }
+        state.atLogin = SMAppService.mainApp.status == .enabled
+        refresh()
+        popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+        // Typing a length needs the keyboard; a click elsewhere gives it back.
+        popover.contentViewController?.view.window?.makeKey()
+        clicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) {
+            [weak self] _ in self?.popover.close()
+        }
+    }
+
+    func popoverDidClose(_ notification: Notification) {
+        if let clicks { NSEvent.removeMonitor(clicks) }
+        clicks = nil
+        closedAt = Date()
+        if case .waiting = sizes.measuring { return }
+        state.page = .main
+        sizes.close()
+    }
 
     // Clipboard
 
-    private func place(_ text: String) {
-        let clipboard = NSPasteboard.general
-        clipboard.clearContents()
-        clipboard.setString(text, forType: .string)
-        seenClipboard = clipboard.changeCount
-    }
-
     private func lookAtClipboard() {
-        let clipboard = NSPasteboard.general
-        guard clipboard.changeCount != seenClipboard else { return }
-        seenClipboard = clipboard.changeCount
-        // Read only while a request is open; the text is kept only when it is a reply.
-        guard [.paste, .pasteAndType, .trouble].contains(driver.flow.light),
-            let text = clipboard.string(forType: .string)
+        guard clipboard.changed() else { return }
+        // Read only while a text is out; the content is kept only when it is a reply.
+        let measuring = sizes.measuring != .no
+        guard measuring || [.paste, .pasteAndType, .reply, .trouble].contains(driver.flow.light),
+            let text = clipboard.read()
         else { return }
+        if measuring, sizes.copied(text) { return }
         driver.copied(text)
     }
 
     // The icon and the notifications
 
     private func refresh() {
-        let light = driver.flow.light
-        panel?.show(driver.flow.prompt)
+        let flow = driver.flow
+        let light = flow.light
+        approval?.show(flow.prompt)
+        state.light = light
+        state.prompt = flow.prompt
+        state.detail = detail
+        state.folder = driver.folder
+        state.settled = flow.settled
+        if driver.folder != nil { state.mode = flow.mode }
+        if let folder = driver.folder, let session = flow.session, sessions[folder] != session {
+            sessions[folder] = session
+        }
+        state.recent = recent
+        state.kept = Set(sessions.keys)
         guard light != shown else { return }
         shown = light
         blink?.invalidate()
@@ -70,51 +175,33 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
                 }
             }
         }
-        if let text = Self.notice(light) { notify(text, light == .paste ? "" : detail(160)) }
+        if ![.off, .working, .reply].contains(light) { notify(light.title, detail) }
     }
 
     private func draw(_ light: Light, bright: Bool) {
-        let (colour, label): (NSColor?, String) =
-            switch light {
-            case .off: (nil, "")
-            case .working: (nil, "…")
-            case .paste: (.systemOrange, words("Yapıştır", "Paste"))
-            case .pasteAndType: (.systemOrange, words("Yapıştır + yaz", "Paste + type"))
-            case .approval: (.systemRed, words("İzin", "Allow?"))
-            case .done: (.systemGreen, "✓")
-            case .trouble: (.systemYellow, "!")
-            }
         guard let button = item.button else { return }
-        button.image = Pigeon.image(bright ? colour : nil, Self.title(light))
-        button.imagePosition = label.isEmpty ? .imageOnly : .imageLeading
-        button.title = label.isEmpty ? "" : " " + label
-        button.toolTip = "ulak: " + Self.title(light)
+        button.image = Pigeon.image(bright ? light.colour : nil, light.title)
+        button.imagePosition = light.label.isEmpty ? .imageOnly : .imageLeading
+        button.title = light.label.isEmpty ? "" : " " + light.label
+        button.toolTip = "Ulak: " + light.title
     }
 
-    private static func title(_ light: Light) -> String {
-        switch light {
-        case .off: return words("Klasör seçilmedi", "No folder chosen")
-        case .working: return words("Çalışıyor", "Working")
-        case .paste: return words("Copilot'a yapıştır ve gönder", "Paste into Copilot and send")
-        case .pasteAndType:
-            return words("Yapıştır, altına yaz ve gönder", "Paste, type below it and send")
-        case .approval: return words("İznin gerekiyor", "Needs your permission")
-        case .done: return words("Görev bitti", "Task finished")
-        case .trouble: return words("Bakman gerekiyor", "Needs a look")
+    /// Why a look is needed; what the model says is in the chat already.
+    private var detail: String {
+        if driver.flow.detail == Flow.olderReply {
+            return words(
+                "Kopyaladığın cevap daha eski bir metne ait. Önce panodaki sonucu yapıştır; model oradan devam eder.",
+                "The reply you copied belongs to an earlier text. Paste the waiting results first; the model goes on from there."
+            )
         }
-    }
-
-    private static func notice(_ light: Light) -> String? {
-        light == .off || light == .working ? nil : title(light)
-    }
-
-    private func detail(_ length: Int) -> String {
+        guard driver.flow.light == .trouble else { return "" }
         let text = driver.flow.detail.split(whereSeparator: \.isNewline)
             .filter { !$0.hasPrefix("```") }.joined(separator: " ")
-        return text.count > length ? text.prefix(length) + "…" : text
+        return text.count > 220 ? text.prefix(220) + "…" : text
     }
 
     private func notify(_ title: String, _ body: String) {
+        guard state.notifications else { return }
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -135,70 +222,27 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         await MainActor.run { NSApp.hide(nil) }
     }
 
-    // The menu
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        menu.removeAllItems()
-        let light = driver.flow.light
-        menu.addItem(withTitle: Self.title(light), action: nil, keyEquivalent: "")
-        if let folder = driver.folder {
-            let name = URL(fileURLWithPath: folder).lastPathComponent
-            menu.addItem(withTitle: words("Klasör: ", "Folder: ") + name, action: nil, keyEquivalent: "")
-        }
-        if !driver.flow.detail.isEmpty {
-            menu.addItem(withTitle: detail(90), action: nil, keyEquivalent: "")
-        }
-        menu.addItem(.separator())
-        if driver.folder != nil, ![.off, .working, .approval].contains(light) {
-            let title =
-                light == .done ? words("Yeni görev", "New task")
-                : light == .trouble ? words("Devam et", "Go on")
-                : words("Metni tekrar kopyala", "Copy the text again")
-            let next = add(menu, title, #selector(next))
-            next.keyEquivalent = "u"
-            next.keyEquivalentModifierMask = [.control, .option]
-        }
-        add(menu, words("Klasör seç ve başla…", "Choose a folder and start…"), #selector(choose))
-        for path in recent where path != driver.folder {
-            let name = URL(fileURLWithPath: path).lastPathComponent
-            let entry = add(menu, words("Başla: ", "Start: ") + name, #selector(openRecent(_:)))
-            entry.representedObject = path
-            entry.toolTip = path
-        }
-        menu.addItem(.separator())
-        if driver.folder != nil { add(menu, words("Durdur", "Stop"), #selector(halt)) }
-        add(menu, words("Çıkış", "Quit"), #selector(quit))
-    }
-
-    @discardableResult
-    private func add(_ menu: NSMenu, _ title: String, _ action: Selector) -> NSMenuItem {
-        let entry = menu.addItem(withTitle: title, action: action, keyEquivalent: "")
-        entry.target = self
-        return entry
-    }
+    // Folders
 
     private var recent: [String] {
-        get { UserDefaults.standard.stringArray(forKey: "recent") ?? [] }
-        set { UserDefaults.standard.set(Array(newValue.prefix(5)), forKey: "recent") }
+        get { defaults.stringArray(forKey: "recent") ?? [] }
+        set { defaults.set(Array(newValue.prefix(5)), forKey: "recent") }
     }
 
-    @objc private func next() { driver.press() }
-
-    @objc private func halt() { driver.stop() }
-
-    @objc private func quit() { NSApp.terminate(nil) }
-
-    @objc private func openRecent(_ sender: NSMenuItem) {
-        if let path = sender.representedObject as? String { open(path) }
+    /// The last session of each folder, to go on with its browser chat.
+    private var sessions: [String: String] {
+        get { defaults.dictionary(forKey: "sessions") as? [String: String] ?? [:] }
+        set { defaults.set(newValue, forKey: "sessions") }
     }
 
-    @objc private func choose() {
+    private func choose() {
+        popover.close()
         let before = NSWorkspace.shared.frontmostApplication
         let dialog = NSOpenPanel()
         dialog.canChooseDirectories = true
         dialog.canChooseFiles = false
         dialog.message = words(
-            "ulak hangi klasörde çalışsın?", "Which folder should ulak work in?")
+            "Ulak hangi klasörde çalışsın?", "Which folder should Ulak work in?")
         dialog.prompt = words("Burada çalış", "Work here")
         NSApp.activate()
         let answer = dialog.runModal()
@@ -206,17 +250,22 @@ final class App: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotifica
         if answer == .OK, let url = dialog.url { open(url.path) }
     }
 
-    private func open(_ path: String) {
+    /// Work in `path`, and go on with its last chat unless `afresh`.
+    private func open(_ path: String, afresh: Bool = false) {
+        let folder = realpath(path, nil).map { real in
+            defer { free(real) }
+            return String(cString: real)
+        } ?? path
         Task {
             let environment = await Launch.environment()
             guard let ulak = Launch.ulak(environment), let home = try? Launch.home() else {
-                notify(
-                    words("Python bulunamadı", "Python was not found"),
-                    words("ulak için Python 3.11 veya üstünü kur.", "ulak needs Python 3.11 or newer."))
+                notify(words("Python bulunamadı", "Python was not found"), Launch.noPython)
                 return
             }
-            recent = [path] + recent.filter { $0 != path }
-            driver.open(path, command: ulak, environment: environment, home: home)
+            recent = [folder] + recent.filter { $0 != folder }
+            driver.open(
+                folder, mode: state.mode, session: afresh ? nil : sessions[folder], command: ulak,
+                environment: environment, home: home)
         }
     }
 }

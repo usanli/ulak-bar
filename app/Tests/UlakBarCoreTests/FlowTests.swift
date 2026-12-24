@@ -36,7 +36,9 @@ private func started() -> Flow {
 @Test func firstRequestIsPlacedOnceAndAsksTheUserToType() {
     var flow = Flow()
     _ = flow.open(folder)
-    #expect(flow.receive(idle()) == [.command("message", ["text": Flow.messageBelow])])
+    #expect(
+        flow.receive(idle())
+            == [.command("mode", ["mode": "edit"]), .command("message", ["text": Flow.messageBelow])])
     #expect(flow.receive(idle()).isEmpty)
     #expect(flow.receive(waiting("t1")) == [.place("# ulak t1 1")])
     #expect(flow.light == .pasteAndType)
@@ -56,8 +58,61 @@ private func started() -> Flow {
     var flow = started()
     #expect(flow.copied("my password").isEmpty)
     #expect(flow.copied("# ulak t1 (session s1)\n@@ REPLY t1").isEmpty)
-    #expect(flow.copied("@@ REPLY t9\n@@ DONE").isEmpty)
     #expect(flow.light == .pasteAndType)
+}
+
+@Test func anOlderReplyBringsTheOpenTextBack() {
+    var flow = started()
+    _ = flow.copied("@@ REPLY t1\n@@ READ a.py")
+    _ = flow.receive(waiting("t2"))
+    flow.pasted()
+    #expect(flow.copied("@@ REPLY t1\n@@ READ b.py") == [.place("# ulak t2 1")])
+    #expect(flow.light == .paste)
+    #expect(flow.detail == Flow.olderReply)
+}
+
+@Test func afterThePasteTheUserMayTalkOrCopyACommand() {
+    var flow = started()
+    flow.pasted()
+    #expect(flow.light == .reply)
+    #expect(flow.receive(waiting("t1")).isEmpty)
+    #expect(flow.light == .reply)
+    #expect(flow.copied("Here is my plan.").isEmpty)
+    #expect(!flow.copied("Now.\n````\n@@ REPLY T1.\n@@ READ a.py\n````").isEmpty)
+    #expect(flow.light == .working)
+}
+
+@Test func thePlaceButtonAsksToTypeAgainWhenTheTextNeedsIt() {
+    var flow = started()
+    flow.pasted()
+    #expect(flow.press() == [.place("# ulak t1 1")])
+    #expect(flow.light == .pasteAndType)
+}
+
+@Test func aNewModePreparesTheOpenTextAnew() {
+    var flow = started()
+    #expect(flow.setMode(.edit).isEmpty)
+    #expect(flow.setMode(.plan) == [.command("mode", ["mode": "plan", "now": "1"])])
+    #expect(flow.receive(waiting("t1")).isEmpty)
+    #expect(flow.light == .working)
+    var anew = waiting("t1")
+    anew.request = "# ulak t1 plan"
+    #expect(flow.receive(anew) == [.place("# ulak t1 plan")])
+    #expect(flow.light == .pasteAndType)
+}
+
+@Test func theModeStaysWhileAReplyIsCarriedOut() {
+    var flow = started()
+    _ = flow.copied("@@ REPLY t1\n@@ READ a.py")
+    #expect(!flow.settled)
+    #expect(flow.setMode(.auto).isEmpty)
+    #expect(flow.mode == .edit)
+}
+
+@Test func aNewChatStartsFromAFreshText() {
+    var flow = started()
+    #expect(flow.newChat() == [.command("new_chat", [:])])
+    #expect(flow.newChat().isEmpty)
 }
 
 @Test func theUserTypesOnlyBelowTheLastPart() {
@@ -91,16 +146,58 @@ private func started() -> Flow {
     #expect(flow.light == .pasteAndType)
 }
 
-@Test func afterTheEndTheButtonPreparesTheNextTask() {
+@Test func afterTheEndTheNextTextIsReadyAtOnce() {
     var flow = started()
-    #expect(flow.receive(idle()).isEmpty)
-    #expect(flow.light == .done)
-    #expect(flow.press() == [.command("message", ["text": Flow.messageBelow])])
+    _ = flow.copied("@@ REPLY t1\n@@ EDIT a\n@@ DONE")
+    #expect(flow.receive(idle()) == [.command("message", ["text": Flow.messageBelow])])
+    _ = flow.receive(waiting("t2"))
+    #expect(flow.light == .pasteAndType)
+}
+
+@Test func aReplyWithoutACommandLeavesTheTurnOpen() {
+    var flow = started()
+    flow.pasted()
+    for text in ["@@ REPLY t1\nIt adds one.", "@@ REPLY t1\n@@ DONE\nAll good.\n@@ END"] {
+        #expect(flow.copied(text).isEmpty)
+        #expect(flow.light == .reply)
+    }
+    // The user wrote the next task straight into the chat; its commands name the same turn.
+    #expect(!flow.copied("@@ REPLY t1\n@@ TREE src").isEmpty)
+}
+
+@Test func aFolderGoesOnWithItsChat() {
+    var flow = Flow()
+    #expect(
+        flow.open(folder, session: "s1") == [.command("session", ["root": folder, "id": "s1"])])
+    var paused = idle("paused")
+    paused.session?.mode = "plan"
+    #expect(flow.receive(paused) == [.command("continue", [:])])
+    #expect(flow.mode == .plan)
+    #expect(flow.receive(waiting("t4")).isEmpty)
+    #expect(flow.light == .reply)
+    #expect(flow.session == "s1")
+    #expect(!flow.copied("@@ REPLY t4\n@@ READ a.py").isEmpty)
+}
+
+@Test func resultsTheChatHasNotSeenAreStillPlaced() {
+    var flow = Flow()
+    _ = flow.open(folder, session: "s1")
+    #expect(flow.receive(idle("results_pending")) == [.command("continue", [:])])
+    #expect(flow.receive(waiting("t5")) == [.place("# ulak t5 1")])
+    #expect(flow.light == .paste)
+}
+
+@Test func aSessionThatIsGoneStartsANewOne() {
+    var flow = Flow()
+    _ = flow.open(folder, session: "gone")
+    let error = Block(seq: 1, kind: "error", text: "no such session")
+    #expect(flow.receive(idle(root: "/home"), [error]) == [.command("chat_new", ["root": folder])])
+    #expect(flow.receive(idle()).count == 2)
 }
 
 @Test func aRefusedReplyShowsWhyAndCanBeCopiedAgain() {
     var flow = started()
-    let reply = "@@ REPLY t1\n@@ DONE"
+    let reply = "@@ REPLY t1\n@@ READ a.py"
     _ = flow.copied(reply)
     _ = flow.receive(waiting("t1"), [Block(seq: 3, kind: "notice", text: "not a reply")])
     #expect(flow.light == .trouble)

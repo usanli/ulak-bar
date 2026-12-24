@@ -330,6 +330,7 @@ turns_per_chat = 20                # Assumption
 require_reply_id = false           # true: a reply without its @@ REPLY line is not applied
 poll_ms = 700                      # ulak watch
 protocol_reminder = "short"        # short | full | none
+plain_replies = false              # true: the model answers in ordinary text; only commands have tags
 escape_angle_brackets = false      # true when `ulak probe` shows that <...> is dropped
 clear_after_consume = false        # true: clear the clipboard after ulak took a reply from it
 powershell_fallback = true         # Windows only

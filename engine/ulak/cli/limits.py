@@ -36,6 +36,7 @@ from ulak.platform import fileops
 
 __all__ = [
     "KEYS",
+    "OTHER_KEYS",
     "PRESETS",
     "ReplyMeasure",
     "RequestMeasure",
@@ -61,6 +62,12 @@ PRESETS: dict[str, int] = {"minimum": 8000, "recommended": 57600, "maximum": 640
 KEYS: dict[str, str] = {
     "request": "backends.clipboard.max_message_chars",
     "reply": "backends.clipboard.max_reply_chars",
+}
+# Two more sizes a user can set while ulak runs: how much command output and
+# how long a file goes into a request whole. They need no size check.
+OTHER_KEYS: dict[str, str] = {
+    "output": "commands.output_max_chars",
+    "file": "context.max_file_chars",
 }
 # The defaults of the two keys, equal to the clipboard backend's DEFAULTS (a
 # test keeps them equal; the CLI does not import the backend packages).
@@ -111,6 +118,31 @@ def resolve_value(text: str) -> int:
 def suggestion(measured: int) -> int:
     """90 percent of `measured`, rounded down to a hundred, at least SMALLEST."""
     return max(SMALLEST, measured * 9 // 10 // 100 * 100)
+
+
+def other(config: Config) -> dict[str, int]:
+    """The values in force of `OTHER_KEYS`."""
+    return {
+        "output": config.commands.output_max_chars,
+        "file": config.context.max_file_chars,
+    }
+
+
+def apply_other(
+    config: Config, global_dir: Path | None, root: Path | None, what: str, value: int
+) -> tuple[Config, Path, str | None]:
+    """`apply_setting` for `OTHER_KEYS`: save the value; the new config, the file, a warning."""
+    dotted = OTHER_KEYS[what]
+    before = config.origins.get(dotted, "default")
+    path = write_setting(config, global_dir, root, dotted, value)
+    if before.startswith(("env", "cli")):
+        return config, path, f"{dotted} is also set by {before}, which wins over the file"
+    origins = {**config.origins, dotted: origin_for(path, root)}
+    if what == "output":
+        commands = dataclasses.replace(config.commands, output_max_chars=value)
+        return dataclasses.replace(config, commands=commands, origins=origins), path, None
+    context = dataclasses.replace(config.context, max_file_chars=value)
+    return dataclasses.replace(config, context=context, origins=origins), path, None
 
 
 def preset_of(value: int) -> str | None:

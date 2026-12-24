@@ -12,7 +12,8 @@ Lookup order for a template `turn.md` and the backend `clipboard`:
 2. `<project>/.ulak/prompts/turn.md`
 3. `<global config dir>/prompts/clipboard/turn.md`
 4. `<global config dir>/prompts/turn.md`
-5. the packaged default
+5. the packaged default; with plain replies (`[backends.clipboard]
+   plain_replies`) the one in `plain/`, where there is one
 
 `project_dir` is the repository root and `global_dir` the global configuration
 directory; the `.ulak/prompts` and `prompts` parts are added here.
@@ -100,12 +101,20 @@ def _decode(data: bytes, *, user_file: bool) -> str:
 class Templates:
     """Template lookup with project and global overrides (DESIGN.md section 13)."""
 
-    def __init__(self, project_dir: Path | None, global_dir: Path | None, backend: str) -> None:
+    def __init__(
+        self,
+        project_dir: Path | None,
+        global_dir: Path | None,
+        backend: str,
+        *,
+        plain: bool = False,
+    ) -> None:
         if backend and (_BACKEND.fullmatch(backend) is None or backend in {".", ".."}):
             raise ConfigError(
                 f"backend name {backend!r} cannot be used as a prompts directory name"
             )
         self._backend = backend
+        self._plain = plain
         self._project_dir = None if project_dir is None else Path(project_dir)
         self.project_prompts: Path | None = (
             None if project_dir is None else Path(project_dir) / ".ulak" / "prompts"
@@ -136,6 +145,9 @@ class Templates:
             source = self._contained(path) if in_project else path
             return self._read_user_file(source, path), str(path)
         packaged = resources.files(_PACKAGE).joinpath(name)
+        if self._plain:
+            variant = resources.files(_PACKAGE).joinpath("plain").joinpath(name)
+            packaged = variant if variant.is_file() else packaged
         if not packaged.is_file():
             raise ConfigError(
                 f"unknown template {name}; packaged templates are {', '.join(self.names())}"

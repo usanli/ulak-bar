@@ -219,6 +219,8 @@ class WebSession(ChatsMixin, HistoryMixin, RelayMixin, SizesMixin, ConnectionsMi
         self.prompt: Prompt | None = None
         self._prompt_ids = 0
         self.waiting = False
+        # A `limit_set` interrupted the wait for a reply; it goes on afterwards.
+        self._wait_again = False
         self.busy = False
         self.closed = False
         # Set by `cancel` while a command runs; cleared when the next starts.
@@ -291,7 +293,11 @@ class WebSession(ChatsMixin, HistoryMixin, RelayMixin, SizesMixin, ConnectionsMi
                 raise UlakError("the session is closed")
             if name in SWITCHES and (self.busy or self.waiting):
                 raise UlakError(IN_FLIGHT)
-            if name in LIMIT_COMMANDS and (self.busy or self.waiting):
+            if (
+                name in LIMIT_COMMANDS
+                and (self.busy or self.waiting)
+                and not (name == "limit_set" and self.waiting)
+            ):
                 raise UlakError(
                     "a request is in progress in this chat; change message sizes after it finished"
                 )
@@ -519,7 +525,11 @@ class WebSession(ChatsMixin, HistoryMixin, RelayMixin, SizesMixin, ConnectionsMi
         elif name == "pause":
             pass  # Nothing is waiting; the command arrived late.
         elif name == "mode":
-            self._set_mode(str(payload.get("mode", "")))
+            wanted = str(payload.get("mode", "")).lower()
+            if payload.get("now"):
+                self._switch_mode(wanted)
+            else:
+                self._set_mode(wanted)
         elif name == "approval":
             self._set_approval(str(payload.get("approval", "")))
         elif name == "watch":
@@ -546,7 +556,12 @@ class WebSession(ChatsMixin, HistoryMixin, RelayMixin, SizesMixin, ConnectionsMi
         elif name == "rewind":
             self._rewind(payload)
         elif name == "limit_set":
-            self._limit_set(payload)
+            again, self._wait_again = self._wait_again, False
+            try:
+                self._limit_set(payload)
+            finally:
+                if again:
+                    self._resume()
         elif name == "measure":
             self._measure_start(payload)
         elif name == "measure_check":
@@ -580,6 +595,7 @@ class WebSession(ChatsMixin, HistoryMixin, RelayMixin, SizesMixin, ConnectionsMi
             "limits": {
                 "values": limits.current(self.config),
                 "presets": dict(limits.PRESETS),
+                "other": limits.other(self.config),
                 "measurable": self._measurable(),
             },
         }

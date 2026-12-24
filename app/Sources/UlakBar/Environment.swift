@@ -3,6 +3,10 @@ import UlakBarCore
 
 /// Where ulak is and what it runs with.
 enum Launch {
+    static var noPython: String {
+        words("Python 3.11 veya üstü gerekiyor.", "Python 3.11 or newer is needed.")
+    }
+
     /// `defaults write app.ulak.bar ulak /path/to/ulak` names another launcher.
     static func ulak(_ environment: [String: String]) -> [String]? {
         Launcher.command(

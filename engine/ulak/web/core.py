@@ -261,6 +261,7 @@ class SessionCore:
     prompt: Prompt | None
     _prompt_ids: int
     waiting: bool
+    _wait_again: bool
     busy: bool
     closed: bool
     cancelling: bool

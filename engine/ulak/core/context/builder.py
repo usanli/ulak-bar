@@ -66,6 +66,7 @@ from collections.abc import Callable, Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, NamedTuple, TypeAlias
 
+from ulak.core.config import plain_replies
 from ulak.core.context.outlines import language_of, outline
 from ulak.core.context.repo_map import STAGE_FULL, STAGE_TOP_LEVEL, _clean
 from ulak.core.edit.applier import BY_USER, DRY_RUN
@@ -134,7 +135,7 @@ PRIORITY_HISTORY: Priority = 8
 
 # DESIGN.md 9.7 and ADR 0017.
 INSTRUCTIONS_CAP_BYTES = 32 * 1024
-INSTRUCTIONS_FALLBACKS = (".github/copilot-instructions.md")
+INSTRUCTIONS_FALLBACKS = (".github/copilot-instructions.md",)
 
 MIN_FENCE = 4
 
@@ -245,6 +246,8 @@ _FILE_KINDS = ("file", "file_range")
 
 # Results whose output is priority 3 rather than 0 (DESIGN.md 9.6).
 _LISTING_ACTIONS = (FindInFiles, ListTree)
+# What the model says without a block when plain replies are on.
+_SAID_IN_PROSE = (AskUser, Finish, PlanText)
 
 
 class FileNotSendable(UlakError):
@@ -1384,7 +1387,10 @@ class ContextBuilder:
         """The verbs allowed in `mode`, as a registry for the protocol templates."""
         from ulak.tools import ToolRegistry
 
-        return ToolRegistry(self._full_registry().for_mode(mode))
+        specs = self._full_registry().for_mode(mode)
+        if plain_replies(self.config):
+            specs = [spec for spec in specs if spec.action_type not in _SAID_IN_PROSE]
+        return ToolRegistry(specs)
 
     def _system(self, mode: Mode) -> ContextItem:
         name = Path(os.path.abspath(self.root)).name or "project"

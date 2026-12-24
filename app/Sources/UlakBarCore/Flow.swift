@@ -8,10 +8,17 @@ public enum Light: Equatable, Sendable {
     case paste
     /// As `paste`, but the user writes below the pasted text before sending.
     case pasteAndType
+    /// The text was pasted. A reply with a command block has to be copied; without
+    /// one the user just goes on talking to the chat.
+    case reply
     /// A command, delete or rewrite waits for a yes or no.
     case approval
-    case done
     case trouble
+}
+
+/// What the model may do, by the names ulak gives them.
+public enum Mode: String, CaseIterable, Sendable {
+    case ask, plan, edit, auto
 }
 
 public enum Effect: Equatable {
@@ -30,28 +37,47 @@ public struct Flow {
     public static let messageBelow =
         "My message is at the very end of this text, below everything else."
 
+    /// `detail` when a copied reply answers a text before the open one.
+    public static let olderReply = "older reply"
+
     public private(set) var light: Light = .off
     /// The latest line worth showing: a refusal, an error, the model's last words.
     public private(set) var detail = ""
     public private(set) var prompt: ServerState.Prompt?
+    public private(set) var mode = Mode.edit
 
     private var folder: String?
     private var opened = false
+    /// The session to go on with, until it is open.
+    private var resuming: String?
+    /// Its open text is in the browser chat already.
+    private var known = false
     private var state: ServerState?
     /// The request on the clipboard, by session, turn and part.
     private var placed: String?
     private var typed = false
+    /// The user writes below the text that is on the clipboard now.
+    private var typing = false
     /// A message for ulak was sent and its request has not come yet.
     private var asked = false
     private var replied = false
 
     public init() {}
 
+    /// The open session, to go on with it another time.
+    public var session: String? { opened ? state?.session?.id : nil }
+
     /// Start in `folder` (a resolved path). The first message goes out only once ulak is there.
-    public mutating func open(_ folder: String) -> [Effect] {
+    /// With `session`, go on with that one and its browser chat instead.
+    public mutating func open(
+        _ folder: String, _ mode: Mode = .edit, session: String? = nil
+    ) -> [Effect] {
         self = Flow()
+        self.mode = mode
         self.folder = folder
         light = .working
+        resuming = session
+        if let session { return [.command("session", ["root": folder, "id": session])] }
         return [.command("chat_new", ["root": folder])]
     }
 
@@ -79,21 +105,49 @@ public struct Flow {
         }
         if !opened {
             if new.root == folder && !new.needsFolder && !new.busy {
+                if let wanted = resuming {
+                    guard new.session?.id == wanted else { return fresh(folder) }
+                    opened = true
+                    detail = ""
+                    if let kept = new.session?.mode.flatMap(Mode.init(rawValue:)) { mode = kept }
+                    if new.phase == "ready" { return say() }
+                    known = new.phase == "paused"
+                    return [.command("continue", [:])]
+                }
                 opened = true
-                return say()
+                return [.command("mode", ["mode": mode.rawValue])] + say()
+            }
+            if resuming != nil, !new.busy, blocks.contains(where: { $0.kind == "error" }) {
+                return fresh(folder)
             }
             light = blocks.contains { $0.kind == "error" } ? .trouble : light == .approval ? .working : light
             return []
         }
         if new.waiting, let relay = new.relay, let request = new.request {
-            let key = "\(new.session?.id ?? "") \(relay.turnId) \(relay.part)"
+            // The text too: a mode change can prepare the same turn anew.
+            let key = "\(new.session?.id ?? "") \(relay.turnId) \(relay.part) \(request)"
             if key != placed {
                 placed = key
                 asked = false
                 replied = false
-                light = typed && relay.part == relay.parts ? .pasteAndType : .paste
+                if known, relay.parts == 1 {
+                    known = false
+                    light = .reply
+                    return []
+                }
+                known = false
+                typing = typed && relay.part == relay.parts
+                light = typing ? .pasteAndType : .paste
                 if relay.part == relay.parts { typed = false }
                 return [.place(request)]
+            }
+            if asked {
+                // A new text for the open turn is on its way.
+                if blocks.contains(where: { $0.kind == "error" }) {
+                    asked = false
+                    light = .trouble
+                }
+                return []
             }
             if replied, let problem {
                 // The same request is still open: ulak did not take the reply.
@@ -122,7 +176,9 @@ public struct Flow {
             // The model asked, and the user answers in the chat, below the next text.
             return say()
         case "ready":
-            light = placed == nil ? .trouble : .done
+            // The task is over for ulak, but not the chat: the next text is ready at once.
+            if placed != nil { return say() }
+            light = .trouble
         default:
             // paused or results_pending: the button goes on.
             light = .trouble
@@ -133,20 +189,24 @@ public struct Flow {
     /// New text on the clipboard that the app did not write itself.
     public mutating func copied(_ text: String) -> [Effect] {
         guard opened, let state, state.waiting, state.prompt == nil, let relay = state.relay,
-            !replied, ReplyText.looksLikeReply(text)
+            !replied, ReplyText.hasCommand(text)
         else { return [] }
-        if let turn = ReplyText.turn(of: text), turn != relay.turnId { return [] }
+        if let turn = ReplyText.turn(of: text), turn != relay.turnId {
+            // The chat has not seen the open text yet: that one goes first.
+            detail = Flow.olderReply
+            return press()
+        }
         replied = true
         light = .working
         return [.command("reply", ["text": text])]
     }
 
-    /// The user's one button: the next task after a finished one, else the open text once more.
+    /// The user's one button: the open text once more, or go on after a stop.
     public mutating func press() -> [Effect] {
         guard opened, let state, state.prompt == nil, !asked else { return [] }
         if state.waiting, let request = state.request {
             replied = false
-            if light != .pasteAndType { light = .paste }
+            light = typing ? .pasteAndType : .paste
             return [.place(request)]
         }
         if state.busy { return [] }
@@ -155,10 +215,51 @@ public struct Flow {
         return [.command("continue", [:])]
     }
 
-    private mutating func say() -> [Effect] {
+    /// Another program took the text from the clipboard: it was pasted.
+    public mutating func pasted() {
+        if light == .paste || light == .pasteAndType { light = .reply }
+    }
+
+    /// Whether `setMode` and `newChat` can run now; never in the middle of a reply.
+    public var settled: Bool {
+        guard opened, let state, state.prompt == nil, !asked, !replied else { return false }
+        return state.waiting || !state.busy
+    }
+
+    /// Change what the model may do. An open request is replaced by one with the new rules.
+    public mutating func setMode(_ new: Mode) -> [Effect] {
+        guard new != mode else { return [] }
+        if folder != nil && !settled { return [] }
+        mode = new
+        guard opened, let state else { return [] }
+        if !state.waiting { return [.command("mode", ["mode": new.rawValue])] }
+        startOver()
+        return [.command("mode", ["mode": new.rawValue, "now": "1"])]
+    }
+
+    /// The next text starts a new browser chat: it holds the rules and the progress again.
+    public mutating func newChat() -> [Effect] {
+        guard settled, let state else { return [] }
+        if !state.waiting { return [.command("new_chat", [:])] + say() }
+        startOver()
+        return [.command("new_chat", [:])]
+    }
+
+    /// The session is gone: start a new one.
+    private mutating func fresh(_ folder: String) -> [Effect] {
+        resuming = nil
+        detail = ""
+        return [.command("chat_new", ["root": folder])]
+    }
+
+    private mutating func startOver() {
         asked = true
         typed = true
         light = .working
+    }
+
+    private mutating func say() -> [Effect] {
+        startOver()
         return [.command("message", ["text": Flow.messageBelow])]
     }
 }

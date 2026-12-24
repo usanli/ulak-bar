@@ -35,6 +35,9 @@ DEFAULTS: Mapping[str, Any] = MappingProxyType(
         "require_reply_id": False,
         "poll_ms": 700,  # ulak watch
         "protocol_reminder": "short",  # short | full | none
+        # Answers, questions and plans as ordinary text, without DONE, ASK
+        # and PLAN blocks, and all commands of a reply in one code block.
+        "plain_replies": False,
         "escape_angle_brackets": False,  # true when `ulak probe` shows that <...> is dropped
         "clear_after_consume": False,
         "powershell_fallback": True,  # Windows only

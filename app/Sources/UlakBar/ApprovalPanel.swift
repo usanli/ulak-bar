@@ -51,7 +51,7 @@ final class ApprovalPanel {
         let buttons = NSStackView()
         buttons.spacing = 8
         let letters = prompt.kind == "text" ? ["n", "ok"] : prompt.letters
-        for letter in letters.sorted(by: { Self.order($0) < Self.order($1) }) {
+        for letter in Self.ordered(letters) {
             let button = NSButton(title: Self.title(letter), target: self, action: #selector(press(_:)))
             button.identifier = NSUserInterfaceItemIdentifier(letter)
             button.bezelStyle = .rounded
@@ -104,15 +104,19 @@ final class ApprovalPanel {
         answer(letter == "ok" ? field?.stringValue ?? "" : field == nil ? letter : "")
     }
 
+    static func ordered(_ letters: [String]) -> [String] {
+        letters.sorted { order($0) < order($1) }
+    }
+
     private static func order(_ letter: String) -> Int {
         ["n": 0, "a": 1, "y": 3, "ok": 3][letter] ?? 2
     }
 
-    private static func title(_ letter: String) -> String {
+    static func title(_ letter: String) -> String {
         switch letter {
         case "y": return words("İzin ver", "Allow")
         case "n": return words("Reddet", "Refuse")
-        case "a": return words("Bu oturumda hep izin ver", "Allow for this session")
+        case "a": return words("Bu oturumda hep", "Allow this session")
         case "ok": return words("Gönder", "Send")
         default: return letter
         }

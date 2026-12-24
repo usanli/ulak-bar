@@ -523,6 +523,8 @@ def load(
         clipboard_file = getattr(args, "clipboard_file", None)
         if clipboard_file:
             values["backends.clipboard.file"] = clipboard_file
+        if getattr(args, "plain_replies", False):
+            values["backends.clipboard.plain_replies"] = True
         backend_name = getattr(args, "backend", None)
         if backend_name:
             values["core.backend"] = backend_name
@@ -678,5 +680,10 @@ def add_gui_parser(subparsers: Any, parents: list[argparse.ArgumentParser]) -> N
         "--no-watch",
         action="store_true",
         help="do not read replies from the clipboard; paste them into the page instead",
+    )
+    parser.add_argument(
+        "--plain-replies",
+        action="store_true",
+        help="clipboard: the model answers in ordinary text; only commands have tags",
     )
     parser.set_defaults(handler=_guarded(run_gui))

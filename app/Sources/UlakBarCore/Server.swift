@@ -31,9 +31,14 @@ public final class Server: @unchecked Sendable {
         process.arguments =
             command.dropFirst() + [
                 "--backend", "clipboard", "--clipboard-file", clipboard.path, "gui", "--no-browser",
+                "--plain-replies",
             ]
         process.environment = environment.merging(
-            ["PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1"], uniquingKeysWith: { _, new in new })
+            [
+                "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1",
+                // One browser chat goes on over many tasks, and the user sends every text by hand.
+                "ULAK_AUTO_MAX_ITERATIONS": "500", "ULAK_AUTO_MAX_TURNS": "1000",
+            ], uniquingKeysWith: { _, new in new })
         process.currentDirectoryURL = home
         process.standardInput = FileHandle.nullDevice
     }
@@ -98,6 +103,16 @@ public final class Server: @unchecked Sendable {
         _ = try await call("/api/command", ["name": name, "payload": payload])
     }
 
+    /// The message sizes in force, and the check that measures one when it is open.
+    public func sizes() async throws -> Sizes {
+        try JSONDecoder().decode(Settings.self, from: try await call("/api/settings", nil)).limits
+    }
+
+    /// What ulak put on its private clipboard, such as a size check.
+    public func clipboard() throws -> String {
+        try String(contentsOf: scratch.appendingPathComponent("clipboard.txt"), encoding: .utf8)
+    }
+
     public func answer(_ id: Int, _ value: String) async throws {
         _ = try await call("/api/answer", ["id": id, "value": value])
     }
@@ -118,5 +133,43 @@ public final class Server: @unchecked Sendable {
             throw ServerError(said?["error"] as? String ?? "ulak: HTTP \(status)")
         }
         return data
+    }
+}
+
+/// Settings, on a server of their own that has no folder open.
+extension Server {
+    /// Save one size; throws ulak's reason when it refuses.
+    public func set(_ what: String, _ value: Int) async throws {
+        _ = try await run("limit_set", ["what": what, "value": String(value)])
+    }
+
+    /// The text of a size check, to be sent to the chat.
+    public func measure(_ what: String) async throws -> String {
+        _ = try await run("measure", ["what": what])
+        return try clipboard()
+    }
+
+    /// What the chat's answer to the check says.
+    public func measured(_ reply: String) async throws -> Measure.Result {
+        guard let result = try await run("measure_check", ["text": reply]).state.measure?.result
+        else { throw ServerError("no result") }
+        return result
+    }
+
+    /// Run a command and wait until ulak has carried it out: its last block tells.
+    private func run(_ name: String, _ payload: [String: String]) async throws -> PollResult {
+        let before = try await poll(after: 0, version: -1).blocks.last?.seq ?? 0
+        try await command(name, payload)
+        for _ in 0..<200 {
+            let now = try await poll(after: before, version: -1)
+            if !now.blocks.isEmpty, !now.state.busy {
+                if let error = now.blocks.last(where: { $0.kind == "error" }) {
+                    throw ServerError(error.text)
+                }
+                return now
+            }
+            try await Task.sleep(nanoseconds: 50_000_000)
+        }
+        throw ServerError("ulak did not answer")
     }
 }

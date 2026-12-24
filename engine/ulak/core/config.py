@@ -796,6 +796,17 @@ def _cli_layer(cli: Mapping[str, Any]) -> _Layer:
     return layer
 
 
+def plain_replies(config: Config) -> bool:
+    """`[backends.clipboard] plain_replies`, when that backend is in use.
+
+    The model is then taught no DONE, ASK or PLAN block: a reply without a
+    command is its answer, its question or its plan.
+    """
+    if config.core.backend != "clipboard":
+        return False
+    return (config.backends.get("clipboard") or {}).get("plain_replies") is True
+
+
 # Trust (D§14.1)
 
 

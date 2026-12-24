@@ -16,7 +16,7 @@ import dataclasses
 import os
 import queue
 from collections.abc import Mapping, Sequence
-from typing import Any
+from typing import Any, cast
 
 from ulak.backends.base import RawReply
 from ulak.cli import i18n
@@ -82,7 +82,7 @@ from ulak.core.loop import (
     turn_limits,
 )
 from ulak.core.session import FINISHED_STATES, Session
-from ulak.core.types import ImageAttachment, ModelReply, UlakError
+from ulak.core.types import ImageAttachment, Mode, ModelReply, UlakError
 from ulak.web.core import (
     CANCELLED,
     IN_FLIGHT,
@@ -418,6 +418,11 @@ class RelayMixin(SessionCore):
                 if name in ("pause", "cancel") or self.cancelling:
                     self.add("notice", f"paused; request {turn} stays open")
                     return None
+                if name == "limit_set" or (name == "mode" and payload.get("now")):
+                    # Runs outside this wait, and then waits again.
+                    self._wait_again = name == "limit_set"
+                    later.append((name, payload))
+                    return None
                 if name in SWITCHES or name in LIMIT_COMMANDS:
                     # Queued before the wait began, past the guard of `submit`.
                     self.add("notice", "not done: " + IN_FLIGHT)
@@ -706,6 +711,17 @@ class RelayMixin(SessionCore):
         elif machine is not None:
             result += " from your next message"
         self.add("command", result, command=f"mode {self.mode}")
+
+    def _switch_mode(self, wanted: str) -> None:
+        """`mode` with `now`: the open request is replaced by one in the new mode."""
+        machine = self._active()
+        if wanted not in MODES or machine is None or machine.state.state != "AWAITING_REPLY":
+            self._set_mode(wanted)
+            return
+        self.mode = wanted
+        machine.switch_mode(cast(Mode, wanted))
+        self.add("command", f"Work mode: {wanted}", command=f"mode {wanted}")
+        self._turn_loop()
 
     def _set_approval(self, wanted: str) -> None:
         if wanted == "ask":

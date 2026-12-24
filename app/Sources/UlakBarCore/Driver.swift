@@ -15,7 +15,10 @@ public final class Driver {
 
     public init() {}
 
-    public func open(_ path: String, command: [String], environment: [String: String], home: URL) {
+    public func open(
+        _ path: String, mode: Mode = .edit, session: String? = nil, command: [String], environment: [String: String],
+        home: URL
+    ) {
         stop()
         guard let real = realpath(path, nil) else {
             fail("\(path)")
@@ -24,7 +27,7 @@ public final class Driver {
         let resolved = String(cString: real)
         free(real)
         folder = resolved
-        let first = flow.open(resolved)
+        let first = flow.open(resolved, mode, session: session)
         changed()
         do {
             let server = try Server(command: command, environment: environment, home: home)
@@ -48,6 +51,24 @@ public final class Driver {
     public func copied(_ text: String) { perform(flow.copied(text)) }
 
     public func press() { perform(flow.press()) }
+
+    public func setMode(_ mode: Mode) {
+        perform(flow.setMode(mode))
+        changed()
+    }
+
+    public func newChat() { perform(flow.newChat()) }
+
+    public func pasted() {
+        flow.pasted()
+        changed()
+    }
+
+    /// A size changed in the settings: the open session takes it over too.
+    public func setSize(_ what: String, _ value: Int) {
+        guard let server else { return }
+        Task { try? await server.command("limit_set", ["what": what, "value": String(value)]) }
+    }
 
     public func answer(_ value: String) {
         guard let server, let id = flow.prompt?.id else { return }
