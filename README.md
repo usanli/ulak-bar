@@ -42,10 +42,11 @@ The [script](install.sh) downloads the latest release, checks its SHA-256, insta
 
 ### Homebrew
 
-This repository is its own tap, so both commands name it:
+This repository is its own tap, and Homebrew asks you to trust a new tap once:
 
 ```sh
 brew tap usanli/ulak-bar https://github.com/usanli/ulak-bar
+brew trust --cask usanli/ulak-bar/ulak-bar
 brew install --cask usanli/ulak-bar/ulak-bar
 ```
 

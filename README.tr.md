@@ -40,8 +40,11 @@ curl -fsSL https://raw.githubusercontent.com/usanli/ulak-bar/main/install.sh | s
 
 ### Homebrew
 
+Bu repo kendi Homebrew deposudur (tap); Homebrew yeni bir depoya bir kez güvenmenizi ister:
+
 ```sh
 brew tap usanli/ulak-bar https://github.com/usanli/ulak-bar
+brew trust --cask usanli/ulak-bar/ulak-bar
 brew install --cask usanli/ulak-bar/ulak-bar
 ```
 
