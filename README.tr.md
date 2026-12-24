@@ -215,6 +215,7 @@ Küçük bir pencere tam olarak ne yapılacağını gösterir. Panelden de cevap
 | Gördüğünüz | Yapılacak |
 |---|---|
 | Menü çubuğunda güvercin yok | Menü çubuğu dolmuş olabilir: başka bir menü çubuğu uygulamasını kapatın veya Ulak Bar'ı yeniden açın. |
+| Odada güvercin var | Camı kapatın. |
 | "Python bulunamadı" | `brew install python@3.13` çalıştırın, sonra yeniden başlayın. |
 | Komut bloğunu kopyaladınız ama güvercin değişmedi | Metni seçerek değil, bloğun veya cevabın kopyala düğmesiyle kopyalayın. |
 | Copilot komut bloğu yazmayı unuttu | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd> ile metni tekrar kopyalayıp yapıştırın; kuralları hatırlatır. |

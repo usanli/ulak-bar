@@ -217,6 +217,7 @@ A small window shows exactly what is about to happen. You can answer in the menu
 | You see | Do this |
 |---|---|
 | No pigeon in the menu bar | The menu bar may be full: quit another menu bar app, or open Ulak Bar again. |
+| A pigeon in the room | Close the window. |
 | "Python was not found" | Run `brew install python@3.13`, then start again. |
 | You copied a command block and the pigeon did not change | Use the copy button of the block or the reply, not a text selection. |
 | Copilot forgot to write a command block | Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd> and paste the text again; it repeats the rules. |
