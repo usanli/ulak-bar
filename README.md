@@ -7,6 +7,7 @@
 <a href="LICENSE"><img src="https://img.shields.io/github/license/usanli/ulak-bar" alt="License: MIT"></a>
 <a href="#install"><img src="https://img.shields.io/badge/macOS-14%2B-blue" alt="Requires macOS 14 or later"></a>
 <img src="https://img.shields.io/badge/Apple%20silicon-%2B%20Intel-blue" alt="Apple silicon and Intel">
+<a href="#contributing"><img src="https://img.shields.io/badge/PRs-welcome-brightgreen" alt="Pull requests are welcome"></a>
 </p>
 
 **Ulak Bar** lives in your menu bar and turns the Copilot chat in your browser into a coding assistant for a folder on your Mac. Copilot reads your files, changes them and runs commands, and you never leave the chat. The pigeon tells you when to paste.
@@ -238,6 +239,34 @@ With Homebrew: `brew uninstall --cask ulak-bar`.
 - One folder at a time.
 - Ulak Bar does not see what you write in the chat. A move to a new chat takes along the work it did, not your messages.
 - With a clipboard manager, your paste may go unnoticed: the pigeon stays orange, and copying still works.
+
+## Contributing
+
+Ulak Bar gets better with the people who use it. **Please don't hesitate to open an issue or a pull request**, in English or Turkish. No question is too small, and nothing has to be perfect.
+
+| You want to | Do this |
+|---|---|
+| Report a problem | [Open an issue](https://github.com/usanli/ulak-bar/issues/new). "It got stuck here" is enough to start with. |
+| Suggest an idea or ask something | [Open an issue](https://github.com/usanli/ulak-bar/issues/new) too. Half an idea is welcome. |
+| Fix a typo or a sentence | Edit the file on GitHub with the pencil button and send the pull request, no issue needed. |
+| Change the code | Send a pull request. For something large, open an issue first, so that no work is wasted. An unfinished one is fine: open it as a draft and ask. |
+
+For a problem, these help if you have them: what you did, what the pigeon said, a screenshot, and your macOS and Ulak Bar versions.
+
+> [!IMPORTANT]
+> Issues and pull requests are public. Leave out passwords, company code, internal names and private chats.
+
+To try a change on your Mac:
+
+```sh
+git clone https://github.com/usanli/ulak-bar.git && cd ulak-bar
+./build.sh && open "build/Ulak Bar.app"
+./app/test.sh
+```
+
+- `app/` is the menu bar app, in Swift.
+- `engine/` is the part that reads files and runs commands, in Python without other packages.
+- The words of the app are in both languages, side by side in the code. If you know only one, write that one; the other can be added later.
 
 ## License
 

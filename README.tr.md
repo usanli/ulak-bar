@@ -7,6 +7,7 @@
 <a href="LICENSE"><img src="https://img.shields.io/github/license/usanli/ulak-bar" alt="Lisans: MIT"></a>
 <a href="#kurulum"><img src="https://img.shields.io/badge/macOS-14%2B-blue" alt="macOS 14 veya üstü gerekir"></a>
 <img src="https://img.shields.io/badge/Apple%20silicon-%2B%20Intel-blue" alt="Apple silicon ve Intel">
+<a href="#katkıda-bulunma"><img src="https://img.shields.io/badge/PR-bekleriz-brightgreen" alt="Pull request bekleriz"></a>
 </p>
 
 **Ulak Bar** menü çubuğunuzda durur ve tarayıcınızdaki Copilot sohbetini, Mac'inizdeki bir klasörde çalışan bir kodlama asistanına dönüştürür. Copilot dosyalarınızı okur, değiştirir ve komut çalıştırır; siz sohbetten hiç ayrılmazsınız. Ne zaman yapıştıracağınızı güvercin söyler.
@@ -236,6 +237,34 @@ Homebrew ile kurduysanız: `brew uninstall --cask ulak-bar`.
 - Aynı anda tek klasör.
 - Sohbete kendi yazdıklarınızı Ulak Bar görmez. Yeni sohbete taşırken yaptığı işleri aktarır, sizin mesajlarınızı aktarmaz.
 - Bir pano yöneticisi kullanıyorsanız yapıştırdığınız fark edilmeyebilir; güvercin turuncu kalır ama kopyalama yine çalışır.
+
+## Katkıda bulunma
+
+Ulak Bar, kullananların katkısıyla gelişir. **Issue açmaktan veya pull request göndermekten çekinmeyin**; Türkçe de İngilizce de olur. Hiçbir soru küçük değildir, hiçbir şeyin kusursuz olması gerekmez.
+
+| Ne yapmak istiyorsunuz? | Nasıl? |
+|---|---|
+| Sorun bildirmek | [Issue açın](https://github.com/usanli/ulak-bar/issues/new). Başlangıç için "burada takıldı" demeniz yeter. |
+| Fikir vermek veya soru sormak | Yine [issue açın](https://github.com/usanli/ulak-bar/issues/new). Yarım bir fikir de olur. |
+| Yazım hatası veya cümle düzeltmek | Dosyayı GitHub'da kalem düğmesiyle düzenleyip pull request gönderin; önce issue açmanız gerekmez. |
+| Kodu değiştirmek | Pull request gönderin. Büyük bir değişiklikse emeğiniz boşa gitmesin diye önce issue açın. Yarım kalmış olabilir: taslak (draft) olarak açıp sorun. |
+
+Sorun bildirirken elinizde varsa şunlar işe yarar: ne yaptığınız, güvercinin ne dediği, bir ekran görüntüsü, macOS ve Ulak Bar sürümünüz.
+
+> [!IMPORTANT]
+> Issue ve pull request'ler herkese açıktır. Parola, şirket kodu, kurum içi adlar ve özel sohbetler paylaşmayın.
+
+Bir değişikliği Mac'inizde denemek için:
+
+```sh
+git clone https://github.com/usanli/ulak-bar.git && cd ulak-bar
+./build.sh && open "build/Ulak Bar.app"
+./app/test.sh
+```
+
+- `app/`: menü çubuğu uygulaması, Swift ile yazılmıştır.
+- `engine/`: dosyaları okuyan ve komutları çalıştıran bölüm, ek paket gerektirmeyen Python.
+- Uygulamadaki metinler kodda iki dilde yan yana durur. Yalnızca birini biliyorsanız onu yazın; diğeri sonra eklenir.
 
 ## Lisans
 
