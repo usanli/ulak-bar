@@ -38,7 +38,10 @@ private func started() -> Flow {
     _ = flow.open(folder)
     #expect(
         flow.receive(idle())
-            == [.command("mode", ["mode": "edit"]), .command("message", ["text": Flow.messageBelow])])
+            == [
+                .command("approval", ["approval": "ask"]), .command("mode", ["mode": "edit"]),
+                .command("message", ["text": Flow.messageBelow]),
+            ])
     #expect(flow.receive(idle()).isEmpty)
     #expect(flow.receive(waiting("t1")) == [.place("# ulak t1 1")])
     #expect(flow.light == .pasteAndType)
@@ -92,13 +95,43 @@ private func started() -> Flow {
 @Test func aNewModePreparesTheOpenTextAnew() {
     var flow = started()
     #expect(flow.setMode(.edit).isEmpty)
-    #expect(flow.setMode(.plan) == [.command("mode", ["mode": "plan", "now": "1"])])
+    #expect(
+        flow.setMode(.plan)
+            == [
+                .command("approval", ["approval": "ask"]),
+                .command("mode", ["mode": "plan", "now": "1"]),
+            ])
     #expect(flow.receive(waiting("t1")).isEmpty)
     #expect(flow.light == .working)
     var anew = waiting("t1")
     anew.request = "# ulak t1 plan"
     #expect(flow.receive(anew) == [.place("# ulak t1 plan")])
     #expect(flow.light == .pasteAndType)
+}
+
+@Test func madBirdChangesOnlyWhoIsAsked() {
+    var flow = Flow()
+    _ = flow.open(folder, .auto)
+    _ = flow.receive(idle())
+    _ = flow.receive(waiting("t1"))
+    flow.pasted()
+    #expect(flow.setMode(.mad) == [.command("approval", ["approval": "auto"])])
+    #expect(flow.light == .reply)
+    #expect(flow.setMode(.auto) == [.command("approval", ["approval": "most"])])
+}
+
+@Test func aQuestionCanEndAllQuestions() {
+    var flow = started()
+    var asking = waiting("t1")
+    asking.waiting = false
+    asking.prompt = .init(id: 4, kind: "choice", text: "RUN x: run?", letters: ["y", "n"])
+    _ = flow.receive(asking)
+    #expect(flow.asksPermission)
+    #expect(flow.stopAsking() == [.command("approval", ["approval": "auto"])])
+    #expect(flow.mode == .mad)
+    asking.prompt = .init(id: 5, kind: "choice", text: "the turn limit is reached: go on?", letters: ["y", "n"])
+    _ = flow.receive(asking)
+    #expect(!flow.asksPermission)
 }
 
 @Test func theModeStaysWhileAReplyIsCarriedOut() {
@@ -171,7 +204,9 @@ private func started() -> Flow {
         flow.open(folder, session: "s1") == [.command("session", ["root": folder, "id": "s1"])])
     var paused = idle("paused")
     paused.session?.mode = "plan"
-    #expect(flow.receive(paused) == [.command("continue", [:])])
+    #expect(
+        flow.receive(paused)
+            == [.command("approval", ["approval": "ask"]), .command("continue", [:])])
     #expect(flow.mode == .plan)
     #expect(flow.receive(waiting("t4")).isEmpty)
     #expect(flow.light == .reply)
@@ -182,7 +217,7 @@ private func started() -> Flow {
 @Test func resultsTheChatHasNotSeenAreStillPlaced() {
     var flow = Flow()
     _ = flow.open(folder, session: "s1")
-    #expect(flow.receive(idle("results_pending")) == [.command("continue", [:])])
+    #expect(flow.receive(idle("results_pending")).last == .command("continue", [:]))
     #expect(flow.receive(waiting("t5")) == [.place("# ulak t5 1")])
     #expect(flow.light == .paste)
 }
@@ -192,7 +227,7 @@ private func started() -> Flow {
     _ = flow.open(folder, session: "gone")
     let error = Block(seq: 1, kind: "error", text: "no such session")
     #expect(flow.receive(idle(root: "/home"), [error]) == [.command("chat_new", ["root": folder])])
-    #expect(flow.receive(idle()).count == 2)
+    #expect(flow.receive(idle()).count == 3)
 }
 
 @Test func aRefusedReplyShowsWhyAndCanBeCopiedAgain() {

@@ -492,6 +492,7 @@ def build_session(
         watch_clipboard=not getattr(args, "no_watch", False),
         notes=loaded.notes,
         needs_folder=needs_folder,
+        app_approval=bool(getattr(args, "app_approval", False)),
     )
     if not given:
         found_dir = global_dir
@@ -685,5 +686,10 @@ def add_gui_parser(subparsers: Any, parents: list[argparse.ArgumentParser]) -> N
         "--plain-replies",
         action="store_true",
         help="clipboard: the model answers in ordinary text; only commands have tags",
+    )
+    parser.add_argument(
+        "--app-approval",
+        action="store_true",
+        help="let the app that starts ulak set which commands ask, while ulak runs",
     )
     parser.set_defaults(handler=_guarded(run_gui))

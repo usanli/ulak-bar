@@ -262,6 +262,7 @@ class SessionCore:
     _prompt_ids: int
     waiting: bool
     _wait_again: bool
+    app_approval: bool
     busy: bool
     closed: bool
     cancelling: bool

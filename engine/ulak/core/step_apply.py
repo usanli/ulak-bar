@@ -709,11 +709,17 @@ class ApplyMixin(MachineCore):
         return result
 
     def _confirm(self, approved: list[str]) -> Callable[[str], bool | None]:
-        """`io.confirm`, or with approval "auto" a yes that records the prompt in `approved`."""
-        if self.approval != "auto":
-            return self.io.confirm
+        """`io.confirm`, or with approval "auto" a yes that records the prompt in `approved`.
+
+        Approval "most" says yes to a large REWRITE and asks for a DELETE (ADR 0049).
+        """
 
         def confirm(prompt: str) -> bool | None:
+            # Read at each question: an app can change it while a reply is carried out.
+            if self.approval == "ask" or (
+                self.approval == "most" and not prompt.startswith("REWRITE ")
+            ):
+                return self.io.confirm(prompt)
             approved.append(prompt)
             return True
 
@@ -740,7 +746,9 @@ class ApplyMixin(MachineCore):
         """
 
         def confirm(prompt: str) -> bool | None:
-            if self.approval == "auto":
+            if self.approval == "auto" or (
+                self.approval == "most" and not self.policies.command.asks_in_most(command)
+            ):
                 approved.append(prompt)
                 return True
             if self.policies.command.explain(command).startswith(ALWAYS_ASKS):

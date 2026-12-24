@@ -16,7 +16,7 @@
 - **API anahtarı da tarayıcı eklentisi de gerekmez.** Zaten kullandığınız sohbetle çalışır.
 - **Her şey tek yerde.** Yapıştır, kopyala, yapıştır. Terminal yok, ikinci pencere yok.
 - **Sohbet sohbet gibi kalır.** Copilot normal yazıyla konuşur; yalnızca bilgisayarınızda bir şey yapılacaksa tek bir komut bloğu ekler.
-- **Karar sizin.** İzin gerektiren bir komutu çalıştırmadan veya bir dosyayı silmeden önce size sorar.
+- **Karar sizin.** Her adımda soran moddan hiç sormayan **Deli Kuş**'a kadar beş mod var.
 - **Küçük ve açık.** Yaklaşık 1 MB'lık bir Mac uygulaması; kaynak kodunun tamamı burada.
 
 ## Kurulum
@@ -84,6 +84,34 @@ Testler: `./app/test.sh`.
 3. **Komut bloğunu kopyalayın.** Copilot'un bilgisayarınızda bir işi varsa cevabın sonunda bir kod bloğu olur. Bloğu veya cevabın tamamını kopyalayın. Ulak Bar bunu fark eder, işi klasörünüzde yapar ve sonucu kopyalar.
 4. **Sonucu yapıştırın.** Güvercin turuncu olup **Yapıştır** dediğinde yapıştırıp gönderin. Copilot kaldığı yerden sürdürür.
 
+### Örnek bir sohbet
+
+**Siz**, ilk metni yapıştırıp en altına yazarsınız:
+
+> Testler neden kalıyor? Bul ve düzelt.
+
+**Copilot** ne yapacağını normal yazıyla söyler ve bir komut bloğu ekler:
+
+`````text
+Önce testleri çalıştırıp ilgili dosyaya bakacağım.
+
+````
+@@ REPLY t1
+@@ RUN python -m pytest -q
+@@ READ calc.py
+````
+`````
+
+**Siz** bloğu kopyalarsınız. Güvercin turuncu olunca sohbete dönüp <kbd>⌘</kbd><kbd>V</kbd> ile yapıştırır ve gönderirsiniz; başka bir şey yazmanız gerekmez.
+
+**Copilot** sonucu görür, düzeltmeyi yeni bir blokla gönderir. Yine kopyalayıp yapıştırırsınız. İş bitince düz yazıyla cevap verir:
+
+> `add` toplamak yerine çıkarıyordu. Düzelttim, üç test de geçiyor.
+
+**Siz** aynı sohbete sonraki isteğinizi yazarsınız: "Bir de çarpma ekle."
+
+`@@` ile başlayan satırlar Copilot'un bilgisayarınıza verdiği komutlardır; onları sizin yazmanız gerekmez.
+
 ### Sohbete nasıl devam ederim?
 
 **Aynı sohbete yazmaya devam edin.** İş bitince basmanız gereken bir düğme yoktur.
@@ -93,26 +121,42 @@ Testler: `./app/test.sh`.
 | Copilot düz yazıyla cevap verdi | Kopyalamayın. Sorunuzu veya sonraki işi doğrudan sohbete yazın. |
 | Cevapta komut bloğu var | Kopyalayın, güvercin turuncu olunca yapıştırın. |
 | Uygulamayı veya Mac'i kapattınız | Panelden aynı klasörü seçin ve aynı Copilot sohbetine yazmaya devam edin. |
-| Sohbet çok uzadı | **Yeni sohbete taşı**: ilerlemeyi özetleyen metni yeni bir Copilot sohbetine yapıştırıp ne istediğinizi yazın. |
-| Bambaşka bir işe geçiyorsunuz | **Sıfırdan başla**, sonra yeni bir Copilot sohbeti. |
+| Sohbet çok uzadı | **Sohbeti taşı**: ilerlemeyi özetleyen metni yeni bir Copilot sohbetine yapıştırıp ne istediğinizi yazın. |
+| Bambaşka bir işe geçiyorsunuz | **Sıfırdan başla**: metni yeni bir Copilot sohbetine yapıştırıp yeni işinizi yazın. |
 
-### Modlar
+### Modlar ve izinler
 
-| Mod | Copilot ne yapabilir |
-|---|---|
-| **Sor** | Yalnızca okur ve cevap verir. |
-| **Planla** | Okur ve plan çıkarır; dosya değiştirmez. |
-| **Düzenle** | Dosyaları değiştirir ve komut çalıştırır; gerektiğinde izin ister. |
-| **Otomatik** | Aynısını, ayrıntıları size sormadan yapar. Komut izinleri aynı kalır. |
+Mod, Copilot'un ne yapabileceğini ve size ne zaman soracağını belirler. Panelden istediğiniz an değiştirebilirsiniz.
 
-Modu sohbetin ortasında değiştirirseniz yeni kuralları içeren bir metin kopyalanır: yapıştırın, altına ne istediğinizi yazın.
+| Mod | Ne yapar | Ne zaman izin ister |
+|---|---|---|
+| **Sor** | Yalnızca okur ve cevap verir. | Komut çalıştıramaz, dosya değiştiremez. |
+| **Planla** | Okur ve plan çıkarır. | Komut çalıştıramaz, dosya değiştiremez. |
+| **Düzenle** | Dosyaları değiştirir, komut çalıştırır. | `git status` gibi birkaç güvenli komut dışında her komutta, dosya silerken ve uzun bir dosyayı baştan yazarken. |
+| **Otomatik** | Aynısını, ayrıntıları size sormadan yapar. | Yalnızca silen, geri alınamayan veya ağa çıkan komutlarda: `rm`, `sudo`, `git push`, `git reset`, `curl`, `ssh` gibi. Test, derleme ve paket kurma sormadan çalışır. |
+| **Deli Kuş** | Otomatik gibi çalışır. | **Hiçbir zaman.** Her komutu çalıştırır, dosya da siler. |
+
+> [!WARNING]
+> **Deli Kuş**'ta Copilot'un yazdığı bir komutu siz görmeden bilgisayarınızda çalışır. Yalnızca git altında olan veya yedeği bulunan bir klasörde kullanın.
+
+- Hangi modun ne zaman uygun olduğundan emin değilseniz **Düzenle** ile başlayın.
+- Modu sohbetin ortasında değiştirince yeni kuralları içeren bir metin kopyalanır: yapıştırın, en altına ne istediğinizi yazın. Yalnızca **Otomatik** ile **Deli Kuş** arasında geçerken buna gerek yoktur.
+- Seçtiğiniz mod hatırlanır ve sonraki klasörde de geçerli olur.
 
 ### Ayarlar
 
 Paneldeki dişli simgesi:
 
-- **Giriş ve çıkış uzunluğu**: Copilot'a giden metnin ve Copilot'un cevabının en fazla kaç karakter olacağı. **Seç veya ölç** menüsünde hazır değerler ve sohbetinizin gerçek sınırını bulan bir ölçüm vardır.
-- **Komut çıktısı** ve **tek dosya** uzunluğu.
+- **Giriş uzunluğu**: sohbetin tek mesajda aldığı en uzun metin. Daha uzunu parçalara bölünür ve birden çok kez yapıştırmanız gerekir.
+- **Çıkış uzunluğu**: Copilot'un yarıda kesilmeden yazabildiği en uzun cevap.
+- İkisinde de ne yazacağınızı bilmiyorsanız olduğu gibi bırakın veya **Seç veya ölç → Bu sohbet için ölç…** ile sohbetinizin gerçek sınırını buldurun.
+- **Çıktı ve dosya sınırı**: açık bıraktığınızda giriş uzunluğuna göre kendiliğinden ayarlanır; seçmeniz gereken bir şey yoktur. Kapatırsanız iki sayıyı siz verirsiniz:
+
+  | Sınır | Ne anlama gelir | Büyütün | Küçültün |
+  |---|---|---|---|
+  | **Bir komutun çıktısı** | Test veya derleme gibi bir komutun yazdıklarından en fazla bu kadarı Copilot'a gider. Uzunsa başı ve sonu kalır, ortası atlanır. Otomatik: girişin beşte biri. | Copilot hatayı göremiyorsa. | Metinler parçalara bölünüyorsa. |
+  | **Bir dosya** | Bundan uzun bir dosyanın yalnızca içindekiler listesi gider; Copilot gereken satırları ister. Otomatik: girişin dörtte üçü. | Büyük dosyalarda çok fazla tur oluyorsa; giriş uzunluğunu geçmeyin. | Sohbet çabuk doluyorsa. |
+
 - Bildirimler ve Mac açılınca başlatma.
 
 > [!TIP]
@@ -124,9 +168,16 @@ Paneldeki dişli simgesi:
 
 ### İzin istediğinde
 
-<p align="center"><img src="docs/images/permission-tr.png" width="448" alt="İzin penceresi: komut ve Reddet, Bu oturumda hep, İzin ver düğmeleri"></p>
+<p align="center"><img src="docs/images/permission-tr.png" width="451" alt="İzin penceresi: komut ve Reddet, Hiç sorma (Deli Kuş), Bu komuta hep, İzin ver düğmeleri"></p>
 
 Küçük bir pencere tam olarak ne yapılacağını gösterir. Panelden de cevap verebilirsiniz. Yalnızca tıklayarak cevap verilir: sohbette Enter'a basmak hiçbir şeye izin vermez.
+
+| Düğme | Ne olur |
+|---|---|
+| **İzin ver** | Bu komut bir kez çalışır. |
+| **Bu komuta hep** | Aynı komut bu oturumda bir daha sorulmaz. Farklı bir komut yine sorulur. |
+| **Hiç sorma (Deli Kuş)** | Bu komut çalışır ve bundan sonra hiçbir şey sorulmaz. Geri dönmek için panelden başka bir mod seçin. |
+| **Reddet** | Komut çalışmaz; Copilot reddettiğinizi öğrenir ve başka bir yol dener. |
 
 ### Kısayol
 
@@ -139,7 +190,20 @@ Küçük bir pencere tam olarak ne yapılacağını gösterir. Panelden de cevap
 - **Yapıştırdığınız metin sohbete gider.** Metinlerde Copilot'un istediği dosya bölümleri bulunur. Kurumunuzun o kod için izin verdiği bir sohbet kullanın.
 - **Ulak Bar'ın kendisi hiçbir yere veri göndermez.** Hesap, telemetri ve sunucu yoktur. Uygulamanın iki parçası yalnızca `127.0.0.1` üzerinden konuşur. İzin verdiğiniz bir komut, terminalde olduğu gibi ağı kullanabilir.
 - **Panonuza karışmaz.** Kopyaladığınız metne yalnızca cevap beklenirken bakılır; cevap değilse kullanılmaz.
+- **Klasörün dışına yazamaz.** Copilot'un dosya değişiklikleri seçtiğiniz klasörle sınırlıdır. Çalıştırdığı komutlar için bu sınır yoktur; izinler bunun içindir.
 - **Gizli bilgiler maskelenir.** Parola veya anahtara benzeyen metin, kopyalanmadan önce değiştirilir. Bu ek bir önlemdir, garanti değildir.
+
+## Sık sorulanlar
+
+**Hangi Copilot ile çalışır?** Metin yapıştırabildiğiniz ve cevabı kopyalayabildiğiniz sohbetlerle. Uygulama tarayıcınıza dokunmaz, yalnızca panoyu kullanır.
+
+**Dosyalarımın tamamı Copilot'a mı gider?** Hayır. İlk metinde dosya listesi ve projenin talimat dosyası (varsa) bulunur. Sonrasında Copilot'un okumak istediği dosyalar ve komut çıktıları gider.
+
+**Copilot'un yaptığını nasıl geri alırım?** Klasör git altındaysa `git diff` ile bakıp git ile geri alabilirsiniz. Bu yüzden önce git altında bir klasörde denemenizi öneririz.
+
+**İki klasörde aynı anda çalışabilir miyim?** Hayır, ama panelden klasör değiştirebilirsiniz. Her klasör kendi sohbetini hatırlar.
+
+**Güvercin yeşilken ne yapmalıyım?** Hiçbir şey. Sohbete normal şekilde devam edin; Copilot komut bloğu yazarsa kopyalayın.
 
 ## Bir sorun olursa
 
@@ -149,6 +213,7 @@ Küçük bir pencere tam olarak ne yapılacağını gösterir. Panelden de cevap
 | "Python bulunamadı" | `brew install python@3.13` çalıştırın, sonra yeniden başlayın. |
 | Komut bloğunu kopyaladınız ama güvercin değişmedi | Metni seçerek değil, bloğun veya cevabın kopyala düğmesiyle kopyalayın. |
 | Copilot komut bloğu yazmayı unuttu | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd> ile metni tekrar kopyalayıp yapıştırın; kuralları hatırlatır. |
+| Çok sık izin istiyor | **Otomatik** veya **Deli Kuş** modunu seçin. |
 | Cevaplar yarıda kesiliyor | Ayarlar'da çıkış uzunluğunu küçültün veya ölçün. |
 | Yapıştırılacak metni kaybettiniz | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd> tuşlarına basın; tekrar kopyalanır. |
 | Sarı güvercin ve **!** | Tıklayın. Panel ne olduğunu söyler ve **Devam et** seçeneğini sunar. |

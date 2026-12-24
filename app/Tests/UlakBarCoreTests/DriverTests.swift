@@ -90,6 +90,42 @@ func aTaskRunsFromTheClipboardOnly() async throws {
     try await until("the next text") { clipboard.contains("return a + b") }
 }
 
+@MainActor
+@Test(.enabled(if: launcher != nil))
+func autoAsksForDeletionsAndMadBirdForNothing() async throws {
+    let files = FileManager.default
+    let base = files.temporaryDirectory.appendingPathComponent("ulak-bar-test-\(UUID().uuidString)")
+    defer { try? files.removeItem(at: base) }
+    let project = base.appendingPathComponent("p")
+    let home = base.appendingPathComponent("home")
+    try files.createDirectory(at: project.appendingPathComponent(".git"), withIntermediateDirectories: true)
+    try files.createDirectory(at: home, withIntermediateDirectories: true)
+    for name in ["a.txt", "b.txt", "c.txt"] {
+        try "x\n".write(to: project.appendingPathComponent(name), atomically: true, encoding: .utf8)
+    }
+    var environment = ProcessInfo.processInfo.environment
+    environment["ULAK_CONFIG_DIR"] = base.appendingPathComponent("config").path
+    var clipboard = ""
+    let driver = Driver()
+    driver.place = { clipboard = $0 }
+    defer { driver.stop() }
+    driver.open(project.path, mode: .auto, command: [launcher!], environment: environment, home: home)
+    try await until("first request") { clipboard.hasPrefix("# ulak t1 ") }
+
+    // Ordinary commands run; the first deletion asks, and the button ends all questions.
+    driver.copied("````\n@@ REPLY t1\n@@ RUN echo bir\n@@ RUN rm a.txt\n@@ RUN rm b.txt\n````")
+    try await until("the deletion asks") { driver.flow.light == .approval }
+    #expect(driver.flow.prompt?.text.contains("rm a.txt") == true)
+    driver.stopAsking()
+    try await until("second request") { clipboard.hasPrefix("# ulak t2") }
+    #expect(clipboard.contains("bir"))
+    #expect(!files.fileExists(atPath: project.appendingPathComponent("b.txt").path))
+
+    driver.copied("````\n@@ REPLY t2\n@@ DELETE c.txt\n````")
+    try await until("third request") { clipboard.hasPrefix("# ulak t3") }
+    #expect(!files.fileExists(atPath: project.appendingPathComponent("c.txt").path))
+}
+
 @Test(.enabled(if: launcher != nil))
 func sizesAreMeasuredAndKept() async throws {
     let files = FileManager.default
@@ -113,4 +149,47 @@ func sizesAreMeasuredAndKept() async throws {
     #expect(sizes["request"] == result.suggested)
     #expect(sizes["output"] == 5000)
     await #expect(throws: ServerError.self) { try await server.set("output", 3) }
+}
+
+@Test func limitsFollowTheInputLength() throws {
+    #expect(Sizes.fitting(57_600).map(\.value) == [11_500, 43_200])
+    #expect(Sizes.fitting(8_000).map(\.value) == [1_600, 6_000])
+    #expect(Sizes.fitting(1_000).map(\.value) == [1_000, 1_000])
+    func sizes(_ output: Int, _ file: Int) throws -> Sizes {
+        let json = #"{"values":{"request":{"value":57600}},"other":{"output":\#(output),"file":\#(file)}}"#
+        return try JSONDecoder().decode(Sizes.self, from: Data(json.utf8))
+    }
+    #expect(try !sizes(12_000, 60_000).chosen)
+    #expect(try !sizes(11_500, 43_200).chosen)
+    #expect(try sizes(30_000, 60_000).chosen)
+}
+
+/// The reason for the automatic limits: long outputs in a chat that takes little.
+@MainActor
+@Test(.enabled(if: launcher != nil), arguments: [false, true])
+func fittingLimitsKeepLongOutputsInOneMessage(fitting: Bool) async throws {
+    let files = FileManager.default
+    let base = files.temporaryDirectory.appendingPathComponent("ulak-bar-test-\(UUID().uuidString)")
+    defer { try? files.removeItem(at: base) }
+    let project = base.appendingPathComponent("p")
+    try files.createDirectory(at: project.appendingPathComponent(".git"), withIntermediateDirectories: true)
+    var environment = ProcessInfo.processInfo.environment
+    environment["ULAK_CONFIG_DIR"] = base.appendingPathComponent("config").path
+    let settings = try Server(command: [launcher!], environment: environment, home: base)
+    try await settings.start()
+    try await settings.set("request", 16_000)
+    if fitting {
+        for (name, value) in Sizes.fitting(16_000) { try await settings.set(name, value) }
+    }
+    settings.stop()
+    var clipboard = ""
+    let driver = Driver()
+    driver.place = { clipboard = $0 }
+    defer { driver.stop() }
+    driver.open(project.path, mode: .mad, command: [launcher!], environment: environment, home: base)
+    try await until("first request") { clipboard.hasPrefix("# ulak t1") }
+    driver.copied("````\n@@ REPLY t1\n@@ RUN seq 1 9000\n@@ RUN seq 1 8000\n````")
+    try await until("second request") { clipboard.hasPrefix("# ulak t2") }
+    #expect(clipboard.count <= 16_000)
+    #expect(clipboard.prefix(200).contains("part 1") == !fitting)
 }

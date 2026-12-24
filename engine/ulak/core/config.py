@@ -52,7 +52,9 @@ ROOT_MARKERS = (PROJECT_FILE, ".git")
 NewlineMode: TypeAlias = Literal["auto", "lf", "crlf"]
 PreviewMode: TypeAlias = Literal["never", "always", "ask"]
 RedactMode: TypeAlias = Literal["placeholder", "block"]
-ApprovalMode: TypeAlias = Literal["ask", "auto"]
+# "most" is no configuration value: the app that started `ulak gui
+# --app-approval` sets it while ulak runs (ADR 0049).
+ApprovalMode: TypeAlias = Literal["ask", "most", "auto"]
 
 # Keys that can run code or move data; accepted from the global file only
 # (D§14.1, ADR 0009). The project file, the environment and the command

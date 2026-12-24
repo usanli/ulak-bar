@@ -11,10 +11,14 @@ final class ApprovalPanel {
     private var shown: Int?
     private var field: NSTextField?
     private let answer: (String) -> Void
+    private let stopAsking: () -> Void
 
-    init(answer: @escaping (String) -> Void) { self.answer = answer }
+    init(answer: @escaping (String) -> Void, stopAsking: @escaping () -> Void) {
+        (self.answer, self.stopAsking) = (answer, stopAsking)
+    }
 
-    func show(_ prompt: ServerState.Prompt?) {
+    /// `permission`: the question is about a command or a file, so asking can be switched off.
+    func show(_ prompt: ServerState.Prompt?, permission: Bool) {
         guard prompt?.id != shown else { return }
         panel?.close()
         panel = nil
@@ -58,6 +62,13 @@ final class ApprovalPanel {
             buttons.addArrangedSubview(button)
         }
 
+        if permission {
+            let button = NSButton(title: Self.stopTitle, target: self, action: #selector(stop))
+            button.bezelStyle = .rounded
+            button.toolTip = UlakBarCore.Mode.mad.help
+            buttons.insertArrangedSubview(button, at: min(1, buttons.arrangedSubviews.count))
+        }
+
         let stack = NSStackView(views: [scroll])
         stack.orientation = .vertical
         stack.alignment = .trailing
@@ -99,6 +110,10 @@ final class ApprovalPanel {
         self.panel = panel
     }
 
+    static var stopTitle: String { words("Hiç sorma (Deli Kuş)", "Never ask (Mad Bird)") }
+
+    @objc private func stop() { stopAsking() }
+
     @objc private func press(_ sender: NSButton) {
         let letter = sender.identifier?.rawValue ?? "n"
         answer(letter == "ok" ? field?.stringValue ?? "" : field == nil ? letter : "")
@@ -116,7 +131,7 @@ final class ApprovalPanel {
         switch letter {
         case "y": return words("İzin ver", "Allow")
         case "n": return words("Reddet", "Refuse")
-        case "a": return words("Bu oturumda hep", "Allow this session")
+        case "a": return words("Bu komuta hep", "Always this one")
         case "ok": return words("Gönder", "Send")
         default: return letter
         }

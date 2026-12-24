@@ -31,7 +31,7 @@ public final class Server: @unchecked Sendable {
         process.arguments =
             command.dropFirst() + [
                 "--backend", "clipboard", "--clipboard-file", clipboard.path, "gui", "--no-browser",
-                "--plain-replies",
+                "--plain-replies", "--app-approval",
             ]
         process.environment = environment.merging(
             [

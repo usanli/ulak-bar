@@ -60,7 +60,7 @@ from ulak.cli.shell import (
     send_limit,
     send_question,
 )
-from ulak.core.config import PROJECT_FILE
+from ulak.core.config import PROJECT_FILE, ApprovalMode
 from ulak.core.context.builder import is_check_result
 from ulak.core.images import ImageError
 from ulak.core.images import describe as describe_image
@@ -722,6 +722,17 @@ class RelayMixin(SessionCore):
         machine.switch_mode(cast(Mode, wanted))
         self.add("command", f"Work mode: {wanted}", command=f"mode {wanted}")
         self._turn_loop()
+
+    def _app_approval(self, wanted: str) -> None:
+        """`approval` from the app that started ulak with --app-approval (ADR 0049)."""
+        if wanted not in ("ask", "most", "auto"):
+            raise UlakError(f"unknown approval {wanted!r}; ask, most or auto")
+        approval = cast(ApprovalMode, wanted)
+        with self.cond:
+            self.config = _with_approval(self.config, approval)
+            if self.machine is not None:
+                self.machine.approval = approval
+            self._changed()
 
     def _set_approval(self, wanted: str) -> None:
         if wanted == "ask":

@@ -57,6 +57,21 @@ public final class Driver {
         changed()
     }
 
+    /// Say yes to the open question and ask no more.
+    public func stopAsking() {
+        guard flow.asksPermission, let server, let id = flow.prompt?.id else { return }
+        let effects = flow.stopAsking()
+        changed()
+        Task {
+            do {
+                try await send(effects, to: server)
+                try await server.answer(id, "y")
+            } catch {
+                if self.server === server { fail("\(error)") }
+            }
+        }
+    }
+
     public func newChat() { perform(flow.newChat()) }
 
     public func pasted() {

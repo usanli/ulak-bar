@@ -18,7 +18,7 @@
 - **No API key, no browser extension.** It works with the chat you already use.
 - **One place.** Paste, copy, paste. No terminal, no second window.
 - **The chat stays a chat.** Copilot talks in ordinary text and adds one command block only when something has to happen on your Mac.
-- **You decide.** Ulak Bar asks before it runs a command that needs your permission or deletes a file.
+- **You decide.** Five modes, from one that asks at every step to **Mad Bird**, which never asks.
 - **Small and open.** A native app of about 1 MB, with all of its source here.
 
 ## Install
@@ -86,6 +86,34 @@ open "build/Ulak Bar.app"
 3. **Copy the command block.** When Copilot needs something from your Mac, its reply ends with a code block. Copy the block or the whole reply. Ulak Bar notices it, does the work in your folder and copies the result.
 4. **Paste the result.** When the pigeon turns orange and says **Paste**, paste and send. Copilot goes on from there.
 
+### An example chat
+
+**You** paste the first text and write at the very end:
+
+> Why do the tests fail? Find out and fix it.
+
+**Copilot** says in ordinary text what it is going to do and adds a command block:
+
+`````text
+I'll run the tests first and look at the file they use.
+
+````
+@@ REPLY t1
+@@ RUN python -m pytest -q
+@@ READ calc.py
+````
+`````
+
+**You** copy the block. When the pigeon turns orange, go back to the chat, paste with <kbd>⌘</kbd><kbd>V</kbd> and send; you need not write anything.
+
+**Copilot** sees the result and sends the fix in another block. Copy and paste once more. When the work is done, it answers in ordinary text:
+
+> `add` subtracted instead of adding. I fixed it, and all three tests pass.
+
+**You** write the next wish in the same chat: "Now add multiplication."
+
+Lines that start with `@@` are Copilot's commands to your Mac. You never have to write them.
+
 ### Going on with the chat
 
 **Just keep writing in the same chat.** There is no button to press when a task is finished.
@@ -95,26 +123,42 @@ open "build/Ulak Bar.app"
 | Copilot answered in ordinary text | Nothing to copy. Write your question or the next task straight into the chat. |
 | The reply has a command block | Copy it, and paste when the pigeon turns orange. |
 | You quit the app or restarted the Mac | Pick the same folder in the panel and go on in the same Copilot chat. |
-| The chat got very long | **Move to a new chat**: paste the text, which sums up the progress, into a new Copilot chat and write what you want. |
-| You start something unrelated | **Start afresh**, then a new Copilot chat. |
+| The chat got very long | **Move chat**: paste the text, which sums up the progress, into a new Copilot chat and write what you want. |
+| You start something unrelated | **Start afresh**: paste the text into a new Copilot chat and write your new task. |
 
-### Modes
+### Modes and permissions
 
-| Mode | What Copilot can do |
-|---|---|
-| **Ask** | Only read, and answer. |
-| **Plan** | Read and make a plan; change nothing. |
-| **Edit** | Change files and run commands; asks for permission when it is needed. |
-| **Auto** | The same, without asking you about details. Commands need the same permission. |
+The mode decides what Copilot can do and when it has to ask you. Change it in the panel whenever you like.
 
-If you change the mode in the middle of a chat, a text with the new rules is copied: paste it and write what you want below it.
+| Mode | What it does | When it asks |
+|---|---|---|
+| **Ask** | Only reads, and answers. | It cannot run commands or change files. |
+| **Plan** | Reads and makes a plan. | It cannot run commands or change files. |
+| **Edit** | Changes files and runs commands. | For every command except a few safe ones such as `git status`, for deleting a file and for rewriting a long one. |
+| **Auto** | The same, without asking you about details. | Only for commands that delete, cannot be undone or use the network: `rm`, `sudo`, `git push`, `git reset`, `curl`, `ssh` and the like. Tests, builds and package installs just run. |
+| **Mad Bird** | Works like Auto. | **Never.** It runs every command and deletes files too. |
+
+> [!WARNING]
+> In **Mad Bird**, a command that Copilot wrote runs on your Mac before you have seen it. Use it only on a folder that is under git or has a backup.
+
+- Not sure? Start with **Edit**.
+- When you change the mode in the middle of a chat, a text with the new rules is copied: paste it and write what you want at the very end. Only between **Auto** and **Mad Bird** this is not needed.
+- Your choice is remembered, for the next folder too.
 
 ### Settings
 
 The gear in the panel:
 
-- **Input and output length**: the most characters in a text to Copilot and in Copilot's reply. The **Choose or measure** menu has ready values, and a test that finds the real limit of your chat.
-- The length of **command output** and of **one file**.
+- **Input length**: the longest text the chat takes in one message. A longer one is split into parts, and you have to paste more than once.
+- **Output length**: the longest reply Copilot can write without being cut off.
+- Not sure about either? Leave them as they are, or let **Choose or measure → Measure this chat…** find the real limit of your chat.
+- **Limits for outputs and files**: left on, they are set from the input length and there is nothing to choose. Switch it off to give the two numbers yourself:
+
+  | Limit | What it means | Raise it | Lower it |
+  |---|---|---|---|
+  | **Output of one command** | At most this much of what a command such as a test or a build prints goes to Copilot. Of a longer output the start and the end stay and the middle is left out. Automatic: a fifth of the input. | When Copilot misses the error. | When texts are split into parts. |
+  | **One file** | Of a longer file only an outline is sent, and Copilot asks for the lines it needs. Automatic: three quarters of the input. | When large files take many rounds; keep it below the input length. | When the chat fills up quickly. |
+
 - Notifications, and opening at login.
 
 > [!TIP]
@@ -126,9 +170,16 @@ The gear in the panel:
 
 ### When it asks for permission
 
-<p align="center"><img src="docs/images/permission-en.png" width="448" alt="The permission panel, with the command and the buttons Refuse, Allow this session and Allow"></p>
+<p align="center"><img src="docs/images/permission-en.png" width="448" alt="The permission window: the command and the buttons Refuse, Never ask (Mad Bird), Always this one and Allow"></p>
 
-A small panel shows exactly what is about to happen. You can answer in the menu bar panel too. Only a click answers it: pressing Enter in the chat never allows anything.
+A small window shows exactly what is about to happen. You can answer in the menu bar panel too. Only a click answers it: pressing Enter in the chat never allows anything.
+
+| Button | What happens |
+|---|---|
+| **Allow** | The command runs once. |
+| **Always this one** | The same command is not asked about again in this session. A different one still is. |
+| **Never ask (Mad Bird)** | The command runs, and nothing is asked from now on. Choose another mode in the panel to go back. |
+| **Refuse** | The command does not run. Copilot learns that you refused and tries another way. |
 
 ### Shortcut
 
@@ -141,7 +192,20 @@ A small panel shows exactly what is about to happen. You can answer in the menu 
 - **What you paste goes to the chat.** The texts contain the parts of your files Copilot asks for. Use a chat your organization allows for that code.
 - **Ulak Bar itself sends nothing.** It has no account, no telemetry and no server. Its two halves talk over `127.0.0.1` only. A command you allow can use the network, as in a terminal.
 - **Your clipboard is left alone.** Copied text is looked at only while a reply is awaited, and used only if it is one.
+- **Files outside the folder are out of reach.** Copilot's file changes stay in the folder you chose. Commands have no such limit; that is what the permissions are for.
 - **Secrets are masked.** Text that looks like a password or key is replaced before it is copied. This is a safety net, not a guarantee.
+
+## Questions
+
+**Which Copilot does it work with?** Any chat you can paste text into and copy a reply from. The app does not touch your browser; it only uses the clipboard.
+
+**Does Copilot get all my files?** No. The first text has a list of the files and the project's instruction file, if there is one. After that go the files Copilot asks to read and the output of commands.
+
+**How do I undo what Copilot did?** In a folder under git, look at it with `git diff` and undo it with git. That is why we suggest such a folder for a start.
+
+**Can I work on two folders at once?** No, but you can switch folders in the panel. Each one remembers its own chat.
+
+**What do I do while the pigeon is green?** Nothing. Go on with the chat, and copy a command block when Copilot writes one.
 
 ## If something is wrong
 
@@ -151,6 +215,7 @@ A small panel shows exactly what is about to happen. You can answer in the menu 
 | "Python was not found" | Run `brew install python@3.13`, then start again. |
 | You copied a command block and the pigeon did not change | Use the copy button of the block or the reply, not a text selection. |
 | Copilot forgot to write a command block | Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd> and paste the text again; it repeats the rules. |
+| It asks for permission too often | Choose **Auto** or **Mad Bird**. |
 | Replies are cut off | Make the output length smaller in Settings, or measure it. |
 | You lost the text to paste | Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd>; it is copied again. |
 | Yellow with **!** | Click it. The panel says what happened and offers **Go on**. |

@@ -98,6 +98,21 @@ public struct Sizes: Decodable, Equatable {
     var other: [String: Int]
 
     public subscript(_ what: String) -> Int? { values[what]?.value ?? other[what] }
+
+    /// The output and file limits that suit a chat taking `request` characters at once:
+    /// four long outputs, or a file with the results around it, still go in one message.
+    public static func fitting(_ request: Int) -> [(name: String, value: Int)] {
+        [("output", request / 5), ("file", request * 3 / 4)].map { name, value in
+            (name, max(1_000, value / 100 * 100))
+        }
+    }
+
+    /// Whether the output or file limit is one the user chose: neither ulak's default nor fitting.
+    public var chosen: Bool {
+        guard let request = self["request"] else { return false }
+        let defaults = ["output": 12_000, "file": 60_000]
+        return Self.fitting(request).contains { self[$0.name] != $0.value && self[$0.name] != defaults[$0.name] }
+    }
 }
 
 struct Settings: Decodable { var limits: Sizes }

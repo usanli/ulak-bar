@@ -16,9 +16,25 @@ public enum Light: Equatable, Sendable {
     case trouble
 }
 
-/// What the model may do, by the names ulak gives them.
+/// What the model may do, and what it has to ask for.
 public enum Mode: String, CaseIterable, Sendable {
     case ask, plan, edit, auto
+    /// As `auto`, and nothing asks for permission.
+    case mad
+
+    /// ulak's own mode, which decides what the model is told.
+    var rules: String { self == .mad ? Mode.auto.rawValue : rawValue }
+
+    /// ulak's approval level (ADR 0049).
+    var approval: String {
+        switch self {
+        case .ask, .plan, .edit: return "ask"
+        case .auto: return "most"
+        case .mad: return "auto"
+        }
+    }
+
+    fileprivate var permission: Effect { .command("approval", ["approval": approval]) }
 }
 
 public enum Effect: Equatable {
@@ -109,13 +125,17 @@ public struct Flow {
                     guard new.session?.id == wanted else { return fresh(folder) }
                     opened = true
                     detail = ""
-                    if let kept = new.session?.mode.flatMap(Mode.init(rawValue:)) { mode = kept }
-                    if new.phase == "ready" { return say() }
+                    if let kept = new.session?.mode.flatMap(Mode.init(rawValue:)),
+                        !(mode == .mad && [.edit, .auto].contains(kept))
+                    {
+                        mode = kept
+                    }
+                    if new.phase == "ready" { return [mode.permission] + say() }
                     known = new.phase == "paused"
-                    return [.command("continue", [:])]
+                    return [mode.permission, .command("continue", [:])]
                 }
                 opened = true
-                return [.command("mode", ["mode": mode.rawValue])] + say()
+                return [mode.permission, .command("mode", ["mode": mode.rules])] + say()
             }
             if resuming != nil, !new.busy, blocks.contains(where: { $0.kind == "error" }) {
                 return fresh(folder)
@@ -230,11 +250,27 @@ public struct Flow {
     public mutating func setMode(_ new: Mode) -> [Effect] {
         guard new != mode else { return [] }
         if folder != nil && !settled { return [] }
+        let rules = state?.session?.mode ?? mode.rules
         mode = new
         guard opened, let state else { return [] }
-        if !state.waiting { return [.command("mode", ["mode": new.rawValue])] }
+        // The model is told the same: only the questions change, and the chat goes on as it is.
+        if rules == new.rules { return [new.permission] }
+        if !state.waiting { return [new.permission, .command("mode", ["mode": new.rules])] }
         startOver()
-        return [.command("mode", ["mode": new.rawValue, "now": "1"])]
+        return [new.permission, .command("mode", ["mode": new.rules, "now": "1"])]
+    }
+
+    /// Whether the open question is about a command or a file, and not about ulak itself.
+    public var asksPermission: Bool {
+        guard let prompt, prompt.kind != "text", prompt.letters.contains("y") else { return false }
+        return ["RUN ", "DELETE ", "REWRITE "].contains { prompt.text.hasPrefix($0) }
+    }
+
+    /// Stop asking, from the open question on. The model keeps the rules it has.
+    public mutating func stopAsking() -> [Effect] {
+        guard opened else { return [] }
+        mode = .mad
+        return [mode.permission]
     }
 
     /// The next text starts a new browser chat: it holds the rules and the progress again.

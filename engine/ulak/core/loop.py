@@ -235,8 +235,8 @@ class StepMachine(ConversationMixin, RequestMixin, CollectMixin, ApplyMixin, Dec
         context: ToolContext | None = None,
         approval: ApprovalMode = "ask",
     ) -> None:
-        if approval not in ("ask", "auto"):
-            raise ValueError(f"approval must be ask or auto, not {approval!r}")
+        if approval not in ("ask", "most", "auto"):
+            raise ValueError(f"approval must be ask, most or auto, not {approval!r}")
         self.approval: ApprovalMode = approval
         self.session = session
         self.backend = backend
@@ -426,7 +426,7 @@ def make_machine(
         dry_run=session.state.dry_run,
     )
     approval = config.commands.approval
-    if approval == "auto":
+    if approval != "ask":
         # One event per machine built: each invocation records the mode.
         session.append_event(
             "approval_mode",

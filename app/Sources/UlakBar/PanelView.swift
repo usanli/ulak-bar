@@ -6,7 +6,7 @@ struct PanelView: View {
     @ObservedObject var state: PanelState
     @ObservedObject var sizes: SizeSettings
 
-    static let width: CGFloat = 340
+    static let width: CGFloat = 374
 
     var body: some View {
         Group {
@@ -49,7 +49,9 @@ struct PanelView: View {
                 Text(state.light.help).font(.system(size: 12)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            if let prompt = state.prompt, prompt.kind != "text" { Question(prompt, state.answer) }
+            if let prompt = state.prompt, prompt.kind != "text" {
+                Question(prompt, state.answer, state.asksPermission ? state.stopAsking : nil)
+            }
             if !state.detail.isEmpty {
                 Text(state.detail).font(.system(size: 12)).lineLimit(4)
                     .fixedSize(horizontal: false, vertical: true)
@@ -83,7 +85,7 @@ struct PanelView: View {
     private var chat: some View {
         HStack(spacing: 8) {
             Button(action: state.newChat) {
-                Label(words("Yeni sohbete taşı", "Move to a new chat"), systemImage: "arrow.right.square")
+                Label(words("Sohbeti taşı", "Move chat"), systemImage: "arrow.right.square")
                     .frame(maxWidth: .infinity)
             }
             .help(
@@ -176,16 +178,39 @@ private struct SettingsPage: View {
                 Heading(words("Uzunluklar (karakter)", "Lengths (characters)"))
                 size(
                     "request", words("Giriş: Copilot'a giden metin", "Input: text sent to Copilot"),
-                    words("Daha uzunu parçalara bölünür.", "Longer texts are split into parts."))
+                    words("Sohbetin tek mesajda aldığı kadar.", "What the chat takes in one message."))
                 size(
                     "reply", words("Çıkış: Copilot'un cevabı", "Output: Copilot's reply"),
-                    words("Model cevabını bunun altında tutar.", "The model keeps replies below this."))
-                size(
-                    "output", words("Komut çıktısı", "Command output"),
-                    words("Fazlası kısaltılarak gönderilir.", "More than this is shortened."))
-                size(
-                    "file", words("Tek dosya", "One file"),
-                    words("Daha uzun dosyanın bir kısmı gider.", "Of a longer file, a part is sent."))
+                    words("Yarıda kesilmeden yazabildiği kadar.", "What it can write without being cut off."))
+                Divider()
+                Toggle(
+                    words("Çıktı ve dosya sınırı: otomatik", "Limits for outputs and files: automatic"),
+                    isOn: Binding(get: { sizes.automatic }, set: { sizes.setAutomatic($0) })
+                )
+                .font(.system(size: 12, weight: .medium)).disabled(sizes.saved == nil || sizes.busy)
+                if sizes.automatic {
+                    let fitting = sizes.fitting
+                    let output = number(fitting["output"] ?? 0)
+                    let file = number(fitting["file"] ?? 0)
+                    note(
+                        words(
+                            "Girişe göre ayarlanır: bir komutun çıktısından en çok \(output), bir dosyadan en çok \(file) karakter tek seferde gider.",
+                            "Set from the input: at most \(output) characters of a command's output and \(file) of a file go at once."
+                        ))
+                } else {
+                    size(
+                        "output", words("Bir komutun çıktısı", "Output of one command"),
+                        words(
+                            "Uzun çıktının başı ve sonu gider, ortası atlanır. Copilot hatayı göremiyorsa büyüt; metin parçalara bölünüyorsa küçült.",
+                            "Of a longer output the start and the end are sent. Raise it if Copilot misses the error; lower it if texts are split into parts."
+                        ))
+                    size(
+                        "file", words("Bir dosya", "One file"),
+                        words(
+                            "Daha uzun dosyanın yalnızca içindekiler listesi gider, Copilot gereken satırları ister. Büyük dosyalarda çok tur oluyorsa büyüt. Girişten küçük olmalı.",
+                            "Of a longer file only an outline is sent and Copilot asks for the lines it needs. Raise it if large files take many rounds. Keep it below the input."
+                        ))
+                }
                 measuring
                 if let problem = sizes.problem {
                     Text(problem).font(.system(size: 11)).foregroundStyle(.red)
@@ -223,8 +248,8 @@ private struct SettingsPage: View {
                 .monospacedDigit().frame(width: 72).onSubmit(sizes.save)
             }
             HStack(spacing: 6) {
-                Text(help).font(.system(size: 11)).foregroundStyle(.secondary)
-                Spacer()
+                note(help)
+                Spacer(minLength: 0)
                 if name == "request" || name == "reply" {
                     Menu(words("Seç veya ölç", "Choose or measure")) {
                         ForEach(
@@ -246,6 +271,11 @@ private struct SettingsPage: View {
             }
         }
         .disabled(sizes.saved == nil)
+    }
+
+    private func note(_ text: String) -> some View {
+        Text(text).font(.system(size: 11)).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     @ViewBuilder private var measuring: some View {
@@ -344,8 +374,12 @@ private struct Bird: View {
 private struct Question: View {
     let prompt: ServerState.Prompt
     let answer: (String) -> Void
-    init(_ prompt: ServerState.Prompt, _ answer: @escaping (String) -> Void) {
-        (self.prompt, self.answer) = (prompt, answer)
+    let stopAsking: (() -> Void)?
+    init(
+        _ prompt: ServerState.Prompt, _ answer: @escaping (String) -> Void,
+        _ stopAsking: (() -> Void)?
+    ) {
+        (self.prompt, self.answer, self.stopAsking) = (prompt, answer, stopAsking)
     }
 
     var body: some View {
@@ -359,6 +393,9 @@ private struct Question: View {
                 ForEach(ApprovalPanel.ordered(prompt.letters), id: \.self) { letter in
                     Button(ApprovalPanel.title(letter)) { answer(letter) }
                 }
+            }
+            if let stopAsking {
+                Button(ApprovalPanel.stopTitle, action: stopAsking).help(UlakBarCore.Mode.mad.help)
             }
         }
     }

@@ -331,7 +331,9 @@ class ConnectionsMixin(SessionCore):
     def _apply(self, loaded: Loaded) -> None:
         """Use a configuration and backend loaded again; the conversation has ended."""
         config = loaded.config
-        if self.config.commands.approval == "ask" and config.commands.approval != "ask":
+        if self.app_approval:
+            config = _with_approval(config, self.config.commands.approval)
+        elif self.config.commands.approval == "ask" and config.commands.approval != "ask":
             # The page may have switched approval to ask; it never goes back to auto.
             config = _with_approval(config, "ask")
         clipboard = loaded.clipboard

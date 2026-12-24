@@ -541,6 +541,44 @@ CommandDecision: TypeAlias = Literal["allow", "confirm", "deny"]
 # allowed for the session.
 ALWAYS_ASKS = "always asks"
 
+# Entries of the always-confirm list that approval "most" does not ask about
+# (ADR 0049): installing packages and running the project's own scripts,
+# which is everyday work. A command with the word `publish` still asks.
+EVERYDAY = frozenset(
+    {
+        "npx",
+        "yarn",
+        "pnpm",
+        "pip install",
+        "pip download",
+        "python -c",
+        "py -c",
+        "npm install",
+        "npm i",
+        "npm in",
+        "npm ins",
+        "npm isntall",
+        "npm add",
+        "npm ci",
+        "npm clean-install",
+        "npm it",
+        "npm install-test",
+        "npm cit",
+        "npm install-ci-test",
+        "npm update",
+        "npm u",
+        "npm rebuild",
+        "npm exec",
+        "npm x",
+        "npm run",
+        "npm run-script",
+        "npm rum",
+        "npm init",
+        "npm create",
+        "npm innit",
+    }
+)
+
 # The always-confirm list of DESIGN 10.2: (entry, reason). An entry of one
 # word is matched against the command name of every token; an entry of
 # several words is a phrase (see `_CommandIndex.phrase_in`). `[commands] always_confirm`
@@ -1817,6 +1855,22 @@ class CommandPolicy:
         if git_reason is not None:
             return git_reason.removeprefix(f"{ALWAYS_ASKS}: ")
         return None
+
+    def asks_in_most(self, command: str) -> bool:
+        """Whether `command` asks under approval "most" (ADR 0049).
+
+        Every entry of the always-confirm list the command hits counts, not
+        only the first: `npm install && rm -rf x` asks because of `rm`.
+        """
+        index = self._index(command)
+        if index is None:
+            return True
+        hits = [entry for entry, _, words in self._phrases if index.phrase_in(words)]
+        if any(entry not in EVERYDAY for entry in hits):
+            return True
+        if hits and any(token.lower() == "publish" for token in index.tokens):
+            return True
+        return self._git_needs_confirm(index) is not None
 
     def allow_entry_note(self, entry: str) -> str | None:
         """The mark for an allow entry that the list or the git rule overrides, or None.

@@ -31,7 +31,9 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotif
         content.sizingOptions = .preferredContentSize
         popover.contentViewController = content
         connect()
-        approval = ApprovalPanel { [weak self] in self?.driver.answer($0) }
+        approval = ApprovalPanel(
+            answer: { [weak self] in self?.driver.answer($0) },
+            stopAsking: { [weak self] in self?.stopAsking() })
         hotKey = HotKey { [weak self] in self?.driver.press() }
         driver.place = { [weak self] in self?.clipboard.place($0) }
         driver.changed = { [weak self] in self?.refresh() }
@@ -64,6 +66,7 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotif
         state.mode = defaults.string(forKey: "mode").flatMap(Mode.init(rawValue:)) ?? .edit
         state.notifications = defaults.bool(forKey: "notifications")
         state.answer = { [weak self] in self?.driver.answer($0) }
+        state.stopAsking = { [weak self] in self?.stopAsking() }
         state.next = { [weak self] in self?.driver.press() }
         state.choose = { [weak self] in self?.choose() }
         state.start = { [weak self] in self?.open($0) }
@@ -101,6 +104,11 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotif
                     words("Yeni uzunluk: ", "New length: ") + number(suggested))
             }
         }
+    }
+
+    private func stopAsking() {
+        driver.stopAsking()
+        defaults.set(state.mode.rawValue, forKey: "mode")
     }
 
     // The panel
@@ -149,7 +157,8 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotif
     private func refresh() {
         let flow = driver.flow
         let light = flow.light
-        approval?.show(flow.prompt)
+        approval?.show(flow.prompt, permission: flow.asksPermission)
+        state.asksPermission = flow.asksPermission
         state.light = light
         state.prompt = flow.prompt
         state.detail = detail
@@ -175,7 +184,12 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotif
                 }
             }
         }
-        if ![.off, .working, .reply].contains(light) { notify(light.title, detail) }
+        if light == .approval {
+            // The permission window is the notice; a banner would lie on top of it.
+            UNUserNotificationCenter.current().removeAllDeliveredNotifications()
+        } else if ![.off, .working, .reply].contains(light) {
+            notify(light.title, detail)
+        }
     }
 
     private func draw(_ light: Light, bright: Bool) {

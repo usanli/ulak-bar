@@ -175,8 +175,11 @@ class WebSession(ChatsMixin, HistoryMixin, RelayMixin, SizesMixin, ConnectionsMi
         rebuild: Callable[[], Loaded] | None = None,
         load_root: Callable[[Path], Loaded] | None = None,
         needs_folder: bool = False,
+        app_approval: bool = False,
     ) -> None:
         self.root = Path(root)
+        # The app that started ulak sets the approval with each of its modes (ADR 0049).
+        self.app_approval = app_approval
         self.load_root = load_root
         self.needs_folder = needs_folder
         self.config = config
@@ -301,6 +304,11 @@ class WebSession(ChatsMixin, HistoryMixin, RelayMixin, SizesMixin, ConnectionsMi
                 raise UlakError(
                     "a request is in progress in this chat; change message sizes after it finished"
                 )
+        if name == "approval" and self.app_approval:
+            # At once, not after the reply that is being carried out: its next question
+            # is answered under the new rule already.
+            self._app_approval(str(values.get("approval", "")))
+            return
         if name == "chat_rename":
             self.rename(str(values.get("id", "")), values.get("title"), values.get("root"))
             return

@@ -20,7 +20,9 @@ final class PanelState: ObservableObject {
     @Published var notifications = true
     @Published var atLogin = false
 
+    @Published var asksPermission = false
     var answer: (String) -> Void = { _ in }
+    var stopAsking: () -> Void = {}
     var next: () -> Void = {}
     var choose: () -> Void = {}
     var start: (String) -> Void = { _ in }
@@ -106,6 +108,7 @@ extension UlakBarCore.Mode {
         case .plan: return words("Planla", "Plan")
         case .edit: return words("Düzenle", "Edit")
         case .auto: return words("Otomatik", "Auto")
+        case .mad: return words("Deli Kuş", "Mad Bird")
         }
     }
 
@@ -121,8 +124,12 @@ extension UlakBarCore.Mode {
                 "Changes files and runs commands; asks for permission when it is needed.")
         case .auto:
             return words(
-                "Ayrıntıları sormadan işi bitirmeye çalışır; komut izinleri aynı kalır.",
-                "Works on without asking about details; commands need the same permission.")
+                "Sormadan çalışır. Yalnızca silen, geri alınamayan veya ağa çıkan komutlarda izin ister.",
+                "Works without asking. Only commands that delete, cannot be undone or use the network ask.")
+        case .mad:
+            return words(
+                "Hiç izin istemez: her komutu çalıştırır, dosya da siler. Yedeği olan klasörde kullan.",
+                "Never asks: runs every command and deletes files too. Use it on a folder with a backup.")
         }
     }
 }

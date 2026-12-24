@@ -5,6 +5,8 @@ import UlakBarCore
 @MainActor
 final class SizeSettings: ObservableObject {
     static let names = ["request", "reply", "output", "file"]
+    /// The two that follow the input length unless the user sets them.
+    static let following = ["output", "file"]
     static let presets = [8_000, 57_600, 64_000]
 
     enum Measuring: Equatable {
@@ -19,6 +21,8 @@ final class SizeSettings: ObservableObject {
     @Published private(set) var busy = false
     @Published private(set) var problem: String?
     @Published private(set) var measuring = Measuring.no
+    @Published private(set) var automatic = true
+    private static let automaticKey = "automaticSizes"
 
     /// Puts a size check on the clipboard.
     var place: (String) -> Void = { _ in }
@@ -29,13 +33,50 @@ final class SizeSettings: ObservableObject {
 
     private var server: Server?
 
-    init(saved: Sizes? = nil) {
+    init(saved: Sizes? = nil, automatic: Bool = true) {
         self.saved = saved
+        self.automatic = automatic
         fill()
     }
 
     func load() {
-        run { server in self.saved = try await server.sizes() }
+        run { server in
+            let saved = try await server.sizes()
+            self.saved = saved
+            let defaults = UserDefaults.standard
+            if defaults.object(forKey: Self.automaticKey) == nil {
+                // Limits somebody set by hand stay as they are.
+                defaults.set(!saved.chosen, forKey: Self.automaticKey)
+            }
+            self.automatic = defaults.bool(forKey: Self.automaticKey)
+            try await self.fit(server)
+        }
+    }
+
+    func setAutomatic(_ on: Bool) {
+        automatic = on
+        UserDefaults.standard.set(on, forKey: Self.automaticKey)
+        fill()
+        if on { run(fit) }
+    }
+
+    /// What the automatic limits are with the input length in the field.
+    var fitting: [String: Int] {
+        let request = Int((drafts["request"] ?? "").filter(\.isNumber)) ?? saved?["request"]
+        return Dictionary(uniqueKeysWithValues: Sizes.fitting(request ?? 0).map { ($0.name, $0.value) })
+    }
+
+    private func fit(_ server: Server) async throws {
+        guard automatic, let saved, let request = saved["request"] else { return }
+        try await store(Sizes.fitting(request).filter { saved[$0.name] != $0.value }, server)
+    }
+
+    private func store(_ values: [(name: String, value: Int)], _ server: Server) async throws {
+        for (name, value) in values {
+            try await server.set(name, value)
+            changed(name, value)
+        }
+        saved = try await server.sizes()
     }
 
     /// Not while a check is out: its answer belongs to this server.
@@ -50,6 +91,7 @@ final class SizeSettings: ObservableObject {
     /// The sizes that were typed and are not saved yet.
     var edited: [(name: String, value: Int?)] {
         Self.names.compactMap { name in
+            if automatic && Self.following.contains(name) { return nil }
             guard let saved, let draft = drafts[name] else { return nil }
             let value = Int(draft.filter(\.isNumber))
             return value == saved[name] ? nil : (name, value)
@@ -60,12 +102,8 @@ final class SizeSettings: ObservableObject {
         let edited = edited
         guard !edited.isEmpty, edited.allSatisfy({ $0.value != nil }) else { return }
         run { server in
-            for (name, value) in edited {
-                guard let value else { continue }
-                try await server.set(name, value)
-                self.changed(name, value)
-            }
-            self.saved = try await server.sizes()
+            try await self.store(edited.compactMap { edit in edit.value.map { (edit.name, $0) } }, server)
+            try await self.fit(server)
         }
     }
 
@@ -90,9 +128,8 @@ final class SizeSettings: ObservableObject {
         run { server in
             let result = try await server.measured(text)
             self.measuring = .done(what, measured: result.measured, suggested: result.suggested)
-            try await server.set(what, result.suggested)
-            self.changed(what, result.suggested)
-            self.saved = try await server.sizes()
+            try await self.store([(what, result.suggested)], server)
+            try await self.fit(server)
             self.measured()
         }
         return true
