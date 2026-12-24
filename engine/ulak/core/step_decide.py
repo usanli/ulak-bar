@@ -15,6 +15,7 @@ import unicodedata
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, Literal
 
+from ulak.core.config import plain_replies
 from ulak.core.context.builder import escape_content, is_check_result
 from ulak.core.edit.applier import BY_USER
 from ulak.core.session import RefusedBlock
@@ -36,6 +37,7 @@ from ulak.core.types import (
     ParseProblem,
     PlanText,
     PolicyRefusal,
+    RunCommand,
 )
 
 if TYPE_CHECKING:
@@ -90,6 +92,12 @@ class DecideMixin(MachineCore):
         """
         state = self.state
         done = self._done_text()
+        if done is not None and plain_replies(self.config):
+            if self._model_must_see():
+                done = None
+            state.pending_results = [
+                result for result in state.pending_results if not isinstance(result.action, Finish)
+            ]
         if done is not None:
             if state.mode == "auto" and state.last_check_passed is False:
                 self._overrule_done()
@@ -287,6 +295,24 @@ class DecideMixin(MachineCore):
                 if isinstance(result.action, PlanText) and result.status == "ok":
                     return result.action.text
         return None
+
+    def _model_must_see(self) -> bool:
+        """Whether a plain reply's DONE is not the end: something failed or was asked for.
+
+        With plain replies DONE spares the user a paste, so it holds only
+        when nothing in the results needs the model (ADR 0050).
+        """
+        if self._last_problems():
+            return True
+        for result in self.state.pending_results:
+            known = isinstance(result.action, (*WRITE_ACTIONS, RunCommand, Finish, PlanText))
+            if not (known or is_check_result(result)):
+                return True
+            if result.status not in ("ok", "applied", "already_applied"):
+                return True
+            if result.exit_code not in (None, 0):
+                return True
+        return False
 
     def _overrule_done(self) -> None:
         """Auto mode with failing checks: the DONE goes back to the model (DESIGN.md 6.2)."""

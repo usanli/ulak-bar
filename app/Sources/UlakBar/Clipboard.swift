@@ -9,6 +9,10 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
     private var seen: Int
     private var text = ""
     private var placedAt = Date.distantPast
+    /// Whether a program read the text at once, as clipboard managers do.
+    private(set) var taken = false
+    /// Tells clipboard managers to leave the text alone (nspasteboard.org).
+    private static let transient = NSPasteboard.PasteboardType("org.nspasteboard.TransientType")
 
     init(_ board: NSPasteboard = .general) {
         self.board = board
@@ -18,8 +22,10 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
     func place(_ text: String) {
         self.text = text
         placedAt = Date()
+        taken = false
         let item = NSPasteboardItem()
         item.setDataProvider(self, forTypes: [.string])
+        item.setData(Data(), forType: Self.transient)
         board.clearContents()
         board.writeObjects([item])
         seen = board.changeCount
@@ -40,9 +46,11 @@ final class Clipboard: NSObject, NSPasteboardItemDataProvider {
         MainActor.assumeIsolated {
             item.setString(text, forType: type)
             // A clipboard manager reads at once, a person needs a moment. When a manager
-            // did, no later paste is seen, and the icon just goes on saying "paste".
+            // did, no later paste is seen; the icon says "paste" until something else is copied.
             if Date().timeIntervalSince(placedAt) > 1 {
                 DispatchQueue.main.async { self.pasted() }
+            } else {
+                taken = true
             }
         }
     }

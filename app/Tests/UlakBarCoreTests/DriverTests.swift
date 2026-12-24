@@ -42,7 +42,7 @@ func aTaskRunsFromTheClipboardOnly() async throws {
     #expect(clipboard.contains(Flow.messageBelow))
 
     #expect(!clipboard.contains("## Warnings"))
-    #expect(!clipboard.contains("@@ DONE") && !clipboard.contains("@@ PLAN"))
+    #expect(!clipboard.contains("@@ ASK") && !clipboard.contains("@@ PLAN"))
 
     let fence = "````"
     driver.pasted()
@@ -149,6 +149,37 @@ func sizesAreMeasuredAndKept() async throws {
     #expect(sizes["request"] == result.suggested)
     #expect(sizes["output"] == 5000)
     await #expect(throws: ServerError.self) { try await server.set("output", 3) }
+}
+
+@MainActor
+@Test(.enabled(if: launcher != nil))
+func aFinishedTaskAsksForNoPasteAndTheChatGoesOn() async throws {
+    let files = FileManager.default
+    let base = files.temporaryDirectory.appendingPathComponent("ulak-bar-test-\(UUID().uuidString)")
+    defer { try? files.removeItem(at: base) }
+    let project = base.appendingPathComponent("p")
+    try files.createDirectory(at: project.appendingPathComponent(".git"), withIntermediateDirectories: true)
+    var environment = ProcessInfo.processInfo.environment
+    environment["ULAK_CONFIG_DIR"] = base.appendingPathComponent("config").path
+    var clipboard = ""
+    let driver = Driver()
+    driver.place = { clipboard = $0 }
+    defer { driver.stop() }
+    driver.open(project.path, mode: .mad, command: [launcher!], environment: environment, home: base)
+    try await until("first request") { clipboard.hasPrefix("# ulak t1") }
+    let first = clipboard
+    driver.pasted()
+
+    driver.copied("Hazır.\n````\n@@ REPLY t1\n@@ CREATE a.txt\nbir\n@@ END\n@@ RUN echo iki\n@@ DONE\n````")
+    try await until("nothing to paste") { driver.flow.light == .done }
+    #expect(clipboard == first)
+    #expect(files.fileExists(atPath: project.appendingPathComponent("a.txt").path))
+
+    // The next wish was typed into the chat, which still knows t1 only. A failure is shown to it.
+    driver.copied("````\n@@ REPLY t1\n@@ RUN cat a.txt\n@@ RUN exit 3\n@@ DONE\n@@ END\n````")
+    try await until("the results") { clipboard.hasPrefix("# ulak t3") }
+    #expect(driver.flow.light == .paste)
+    #expect(clipboard.contains("bir") && clipboard.contains("exit 3"))
 }
 
 @Test func limitsFollowTheInputLength() throws {

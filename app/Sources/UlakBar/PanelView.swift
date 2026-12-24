@@ -62,7 +62,7 @@ struct PanelView: View {
                         .frame(maxWidth: .infinity)
                 }
                 .buttonStyle(.borderedProminent).controlSize(.large).padding(.top, 4)
-            } else if [.paste, .pasteAndType, .reply, .trouble].contains(state.light) {
+            } else if [.paste, .pasteAndType, .reply, .done, .trouble].contains(state.light) {
                 HStack {
                     Button(
                         state.light == .trouble
@@ -315,7 +315,7 @@ private struct Route: View {
                     .padding(.horizontal, 44)
                     .padding(.bottom, 17)
                 HStack {
-                    end("bubble.left.and.bubble.right.fill", here: light == .reply)
+                    end("bubble.left.and.bubble.right.fill", here: [.reply, .done].contains(light))
                     Spacer()
                     end("folder.fill", here: [.working, .approval, .trouble].contains(light))
                 }
@@ -340,7 +340,7 @@ private struct Route: View {
 
     private var place: CGFloat {
         switch light {
-        case .reply: return 0.27
+        case .reply, .done: return 0.27
         case .paste, .pasteAndType: return 0.5
         default: return 0.73
         }

@@ -85,6 +85,7 @@ open "build/Ulak Bar.app"
 2. **Paste and type.** When the pigeon says **Paste + type**, paste into a new Copilot chat (<kbd>⌘</kbd><kbd>V</kbd>), write what you want at the very end, and send it.
 3. **Copy the command block.** When Copilot needs something from your Mac, its reply ends with a code block. Copy the block or the whole reply. Ulak Bar notices it, does the work in your folder and copies the result.
 4. **Paste the result.** When the pigeon turns orange and says **Paste**, paste and send. Copilot goes on from there.
+5. **Keep writing.** When the pigeon is green, there is nothing to paste. Write your next wish straight to Copilot in the same chat, and go on from step 3.
 
 ### An example chat
 
@@ -106,22 +107,23 @@ I'll run the tests first and look at the file they use.
 
 **You** copy the block. When the pigeon turns orange, go back to the chat, paste with <kbd>⌘</kbd><kbd>V</kbd> and send; you need not write anything.
 
-**Copilot** sees the result and sends the fix in another block. Copy and paste once more. When the work is done, it answers in ordinary text:
+**Copilot** sees the result and sends the fix in another block. Copy and paste once more. If that finishes the work and all went well, the pigeon turns green and says **Ready**, and you need not paste either. Copilot tells you in ordinary text what it did:
 
 > `add` subtracted instead of adding. I fixed it, and all three tests pass.
 
-**You** write the next wish in the same chat: "Now add multiplication."
+**You** write the next wish straight into the same chat: "Now add multiplication." There is no need to go back to the panel or to copy a new text.
 
 Lines that start with `@@` are Copilot's commands to your Mac. You never have to write them.
 
 ### Going on with the chat
 
-**Just keep writing in the same chat.** There is no button to press when a task is finished.
+**Just keep writing in the same chat.** A finished task does not end the chat: write your next wish to Copilot as you always do. There is no button to press.
 
 | Situation | Do this |
 |---|---|
 | Copilot answered in ordinary text | Nothing to copy. Write your question or the next task straight into the chat. |
 | The reply has a command block | Copy it, and paste when the pigeon turns orange. |
+| The pigeon is green and says **Ready** | The work is done and all went well; do not paste. Write your next wish straight into the same chat. |
 | You quit the app or restarted the Mac | Pick the same folder in the panel and go on in the same Copilot chat. |
 | The chat got very long | **Move chat**: paste the text, which sums up the progress, into a new Copilot chat and write what you want. |
 | You start something unrelated | **Start afresh**: paste the text into a new Copilot chat and write your new task. |
@@ -166,7 +168,7 @@ The gear in the panel:
 
 ### What the pigeon tells you
 
-<p align="center"><img src="docs/images/states-en.svg" width="880" alt="The pigeon's states: resting, working, paste, paste and type, allow, go on with the chat, needs a look"></p>
+<p align="center"><img src="docs/images/states-en.svg" width="880" alt="The pigeon's states: resting, working, paste, paste and type, allow, go on with the chat, ready, needs a look"></p>
 
 ### When it asks for permission
 
@@ -205,7 +207,9 @@ A small window shows exactly what is about to happen. You can answer in the menu
 
 **Can I work on two folders at once?** No, but you can switch folders in the panel. Each one remembers its own chat.
 
-**What do I do while the pigeon is green?** Nothing. Go on with the chat, and copy a command block when Copilot writes one.
+**What do I do while the pigeon is green?** Go on with the chat, and copy a command block when Copilot writes one.
+
+**The work is done, but the pigeon still says Paste. Why?** A command failed, Copilot wanted to see an output, or it forgot to say that it was done. Paste and send; Copilot sees how it went and answers.
 
 ## If something is wrong
 

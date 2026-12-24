@@ -181,7 +181,7 @@ private func started() -> Flow {
 
 @Test func afterTheEndTheNextTextIsReadyAtOnce() {
     var flow = started()
-    _ = flow.copied("@@ REPLY t1\n@@ EDIT a\n@@ DONE")
+    _ = flow.copied("@@ REPLY t1\n@@ EDIT a")
     #expect(flow.receive(idle()) == [.command("message", ["text": Flow.messageBelow])])
     _ = flow.receive(waiting("t2"))
     #expect(flow.light == .pasteAndType)
@@ -281,4 +281,57 @@ private func started() -> Flow {
     let poll = try JSONDecoder().decode(PollResult.self, from: Data(json.utf8))
     #expect(poll.state.relay?.turnId == "t1")
     #expect(poll.blocks.count == 1)
+}
+
+private func finished() -> Flow {
+    var flow = started()
+    flow.pasted()
+    _ = flow.copied("````\n@@ REPLY t1\n@@ RUN make\n@@ DONE\n@@ END\n````")
+    #expect(flow.receive(idle()) == [.command("message", ["text": Flow.messageBelow])])
+    #expect(flow.receive(waiting("t2")).isEmpty)
+    return flow
+}
+
+@Test func aFinishedTaskNeedsNoPaste() {
+    var flow = finished()
+    #expect(flow.light == .done)
+    // The chat never saw t2 and still answers t1.
+    #expect(
+        flow.copied("ok\n````\n@@ REPLY t1\n@@ RUN make test\n````")
+            == [.command("reply", ["text": "ok\n````\n@@ REPLY t2\n@@ RUN make test\n````"])])
+    #expect(flow.receive(waiting("t3")) == [.place("# ulak t3 1")])
+    #expect(flow.light == .paste)
+}
+
+@Test func severalTasksEndInOneChat() {
+    var flow = finished()
+    _ = flow.copied("@@ REPLY t1\n@@ RUN make a\n@@ DONE\n@@ END")
+    _ = flow.receive(idle())
+    _ = flow.receive(waiting("t3"))
+    #expect(flow.light == .done)
+    #expect(
+        flow.copied("@@ REPLY t1\n@@ RUN make b")
+            == [.command("reply", ["text": "@@ REPLY t3\n@@ RUN make b"])])
+}
+
+@Test func aFinishedReplyIsNotCarriedOutTwice() {
+    var flow = finished()
+    #expect(flow.copied("Done.\n````\n@@ REPLY t1\n@@ RUN make\n@@ DONE\n@@ END\n````").isEmpty)
+    #expect(flow.light == .done)
+    #expect(flow.press() == [.place("# ulak t2 1")])
+    #expect(flow.light == .pasteAndType)
+}
+
+@Test func doneDoesNotHideResults() {
+    var flow = started()
+    _ = flow.copied("@@ REPLY t1\n@@ RUN make\n@@ DONE\n@@ END")
+    #expect(flow.receive(waiting("t2")) == [.place("# ulak t2 1")])
+    #expect(flow.light == .paste)
+}
+
+@Test func aForgottenEndIsAdded() {
+    var flow = started()
+    #expect(
+        flow.copied("````\n@@ REPLY t1\n@@ RUN make\n@@ DONE\n````")
+            == [.command("reply", ["text": "````\n@@ REPLY t1\n@@ RUN make\n@@ DONE\n@@ END\n````"])])
 }

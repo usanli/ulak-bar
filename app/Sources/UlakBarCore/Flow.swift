@@ -11,6 +11,8 @@ public enum Light: Equatable, Sendable {
     /// The text was pasted. A reply with a command block has to be copied; without
     /// one the user just goes on talking to the chat.
     case reply
+    /// The task is over and all of it worked: nothing to paste, the user goes on in the chat.
+    case done
     /// A command, delete or rewrite waits for a yes or no.
     case approval
     case trouble
@@ -77,6 +79,12 @@ public struct Flow {
     /// A message for ulak was sent and its request has not come yet.
     private var asked = false
     private var replied = false
+    /// The reply that is carried out says the task is over.
+    private var finishing = false
+    /// The next request is for ulak only; the chat goes on without it.
+    private var unseen = false
+    /// The turn the chat still answers to after `done`, and the commands it sent last.
+    private var last: (turn: String, commands: [Substring])?
 
     public init() {}
 
@@ -150,6 +158,15 @@ public struct Flow {
                 placed = key
                 asked = false
                 replied = false
+                finishing = false
+                if unseen, relay.parts == 1 {
+                    (unseen, typed, typing) = (false, false, true)
+                    light = .done
+                    detail = ""
+                    return []
+                }
+                unseen = false
+                last = nil
                 if known, relay.parts == 1 {
                     known = false
                     light = .reply
@@ -197,6 +214,11 @@ public struct Flow {
             return say()
         case "ready":
             // The task is over for ulak, but not the chat: the next text is ready at once.
+            if finishing, placed != nil {
+                let next = say()
+                unseen = true
+                return next
+            }
             if placed != nil { return say() }
             light = .trouble
         default:
@@ -211,11 +233,21 @@ public struct Flow {
         guard opened, let state, state.waiting, state.prompt == nil, let relay = state.relay,
             !replied, ReplyText.hasCommand(text)
         else { return [] }
-        if let turn = ReplyText.turn(of: text), turn != relay.turnId {
+        var text = ReplyText.closed(text)
+        let commands = ReplyText.commands(text)
+        let turn = ReplyText.turn(of: text) ?? relay.turnId
+        if let last {
+            // The same reply once more, for example the block and then all of it.
+            if commands == last.commands { return [] }
+            if turn == last.turn { text = ReplyText.answering(relay.turnId, text) }
+        }
+        if turn != relay.turnId && turn != last?.turn {
             // The chat has not seen the open text yet: that one goes first.
             detail = Flow.olderReply
             return press()
         }
+        finishing = ReplyText.isDone(text)
+        last = finishing ? (turn, commands) : nil
         replied = true
         light = .working
         return [.command("reply", ["text": text])]
@@ -291,6 +323,7 @@ public struct Flow {
     private mutating func startOver() {
         asked = true
         typed = true
+        unseen = false
         light = .working
     }
 

@@ -40,7 +40,7 @@ extension Light {
     var colour: NSColor? {
         switch self {
         case .off, .working: return nil
-        case .reply: return .systemGreen
+        case .reply, .done: return .systemGreen
         case .paste, .pasteAndType: return .systemOrange
         case .approval: return .systemRed
         case .trouble: return .systemYellow
@@ -55,6 +55,7 @@ extension Light {
         case .paste: return words("Yapıştır", "Paste")
         case .pasteAndType: return words("Yapıştır + yaz", "Paste + type")
         case .reply: return ""
+        case .done: return words("Hazır", "Ready")
         case .approval: return words("İzin", "Allow?")
         case .trouble: return "!"
         }
@@ -67,6 +68,7 @@ extension Light {
         case .paste: return words("Copilot'a yapıştır ve gönder", "Paste into Copilot and send")
         case .pasteAndType: return words("Yapıştır, altına yaz, gönder", "Paste, type below it, send")
         case .reply: return words("Sohbete devam et", "Go on with the chat")
+        case .done: return words("Bu iş tamam, devam edebilirsin", "That is done, keep going")
         case .approval: return words("İznin gerekiyor", "Needs your permission")
         case .trouble: return words("Bakman gerekiyor", "Needs a look")
         }
@@ -92,6 +94,10 @@ extension Light {
             return words(
                 "Aynı sohbete istediğin gibi yaz. Cevapta kod bloğu varsa kopyala, gerisini Ulak yapar.",
                 "Write in the same chat as you like. When a reply has a command block, copy it.")
+        case .done:
+            return words(
+                "Yapıştırman gerekmiyor. Sıradaki isteğini doğrudan Copilot'a, aynı sohbete yaz.",
+                "Nothing to paste. Write your next wish straight to Copilot, in the same chat.")
         case .approval:
             return words(
                 "Model bilgisayarında bunu yapmak istiyor:",

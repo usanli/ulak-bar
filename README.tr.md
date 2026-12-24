@@ -83,6 +83,7 @@ Testler: `./app/test.sh`.
 2. **Yapıştırın ve yazın.** Güvercin **Yapıştır + yaz** dediğinde yeni bir Copilot sohbetine yapıştırın (<kbd>⌘</kbd><kbd>V</kbd>), ne istediğinizi en alta yazın ve gönderin.
 3. **Komut bloğunu kopyalayın.** Copilot'un bilgisayarınızda bir işi varsa cevabın sonunda bir kod bloğu olur. Bloğu veya cevabın tamamını kopyalayın. Ulak Bar bunu fark eder, işi klasörünüzde yapar ve sonucu kopyalar.
 4. **Sonucu yapıştırın.** Güvercin turuncu olup **Yapıştır** dediğinde yapıştırıp gönderin. Copilot kaldığı yerden sürdürür.
+5. **Yazmaya devam edin.** Güvercin yeşilse yapıştıracak bir şey yoktur. Sıradaki isteğinizi doğrudan Copilot'a, aynı sohbete yazın; 3. adımdan devam eder.
 
 ### Örnek bir sohbet
 
@@ -104,22 +105,23 @@ Testler: `./app/test.sh`.
 
 **Siz** bloğu kopyalarsınız. Güvercin turuncu olunca sohbete dönüp <kbd>⌘</kbd><kbd>V</kbd> ile yapıştırır ve gönderirsiniz; başka bir şey yazmanız gerekmez.
 
-**Copilot** sonucu görür, düzeltmeyi yeni bir blokla gönderir. Yine kopyalayıp yapıştırırsınız. İş bitince düz yazıyla cevap verir:
+**Copilot** sonucu görür, düzeltmeyi yeni bir blokla gönderir. Yine kopyalayıp yapıştırırsınız. Copilot'un işi bittiyse ve her şey yolundaysa güvercin yeşil olup **Hazır** der; o zaman yapıştırmanız da gerekmez. Copilot ne yaptığını düz yazıyla anlatır:
 
 > `add` toplamak yerine çıkarıyordu. Düzelttim, üç test de geçiyor.
 
-**Siz** aynı sohbete sonraki isteğinizi yazarsınız: "Bir de çarpma ekle."
+**Siz** aynı sohbete sonraki isteğinizi doğrudan yazarsınız: "Bir de çarpma ekle." Panele dönmeniz, yeni bir metin kopyalamanız gerekmez.
 
 `@@` ile başlayan satırlar Copilot'un bilgisayarınıza verdiği komutlardır; onları sizin yazmanız gerekmez.
 
 ### Sohbete nasıl devam ederim?
 
-**Aynı sohbete yazmaya devam edin.** İş bitince basmanız gereken bir düğme yoktur.
+**Aynı sohbete yazmaya devam edin.** Bir işin bitmesi sohbetin bittiği anlamına gelmez: sıradaki isteğinizi her zamanki gibi Copilot'a yazarsınız. Basmanız gereken bir düğme yoktur.
 
 | Durum | Yapılacak |
 |---|---|
 | Copilot düz yazıyla cevap verdi | Kopyalamayın. Sorunuzu veya sonraki işi doğrudan sohbete yazın. |
 | Cevapta komut bloğu var | Kopyalayın, güvercin turuncu olunca yapıştırın. |
+| Güvercin yeşil ve **Hazır** diyor | İş yapıldı ve her şey yolunda; yapıştırmayın. Sıradaki isteğinizi doğrudan aynı sohbete yazın. |
 | Uygulamayı veya Mac'i kapattınız | Panelden aynı klasörü seçin ve aynı Copilot sohbetine yazmaya devam edin. |
 | Sohbet çok uzadı | **Sohbeti taşı**: ilerlemeyi özetleyen metni yeni bir Copilot sohbetine yapıştırıp ne istediğinizi yazın. |
 | Bambaşka bir işe geçiyorsunuz | **Sıfırdan başla**: metni yeni bir Copilot sohbetine yapıştırıp yeni işinizi yazın. |
@@ -164,7 +166,7 @@ Paneldeki dişli simgesi:
 
 ### Güvercin ne söylüyor?
 
-<p align="center"><img src="docs/images/states-tr.svg" width="880" alt="Güvercinin halleri: boşta, çalışıyor, yapıştır, yapıştır ve yaz, izin, sohbete devam et, bakman gerekiyor"></p>
+<p align="center"><img src="docs/images/states-tr.svg" width="880" alt="Güvercinin halleri: boşta, çalışıyor, yapıştır, yapıştır ve yaz, izin, sohbete devam et, hazır, bakman gerekiyor"></p>
 
 ### İzin istediğinde
 
@@ -203,7 +205,9 @@ Küçük bir pencere tam olarak ne yapılacağını gösterir. Panelden de cevap
 
 **İki klasörde aynı anda çalışabilir miyim?** Hayır, ama panelden klasör değiştirebilirsiniz. Her klasör kendi sohbetini hatırlar.
 
-**Güvercin yeşilken ne yapmalıyım?** Hiçbir şey. Sohbete normal şekilde devam edin; Copilot komut bloğu yazarsa kopyalayın.
+**Güvercin yeşilken ne yapmalıyım?** Sohbete normal şekilde devam edin; Copilot komut bloğu yazarsa kopyalayın.
+
+**İş bitti ama güvercin hâlâ Yapıştır diyor, neden?** Ya bir komut başarısız oldu, ya Copilot bir çıktıyı görmek istedi, ya da işin bittiğini belirtmeyi unuttu. Yapıştırıp gönderin; Copilot durumu görüp cevap verir.
 
 ## Bir sorun olursa
 

@@ -145,10 +145,15 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotif
         guard clipboard.changed() else { return }
         // Read only while a text is out; the content is kept only when it is a reply.
         let measuring = sizes.measuring != .no
-        guard measuring || [.paste, .pasteAndType, .reply, .trouble].contains(driver.flow.light),
+        guard measuring || [.paste, .pasteAndType, .reply, .done, .trouble].contains(driver.flow.light),
             let text = clipboard.read()
         else { return }
         if measuring, sizes.copied(text) { return }
+        if !ReplyText.hasCommand(text), clipboard.taken {
+            // Our text was read right after it was placed, so its paste could not be told from
+            // that. Now something else was copied: the user has gone on.
+            driver.pasted()
+        }
         driver.copied(text)
     }
 
@@ -188,7 +193,7 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotif
             // The permission window is the notice; a banner would lie on top of it.
             UNUserNotificationCenter.current().removeAllDeliveredNotifications()
         } else if ![.off, .working, .reply].contains(light) {
-            notify(light.title, detail)
+            notify(light.title, light == .done ? light.help : detail)
         }
     }
 

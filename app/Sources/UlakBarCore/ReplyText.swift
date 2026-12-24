@@ -26,6 +26,35 @@ public enum ReplyText {
         return nil
     }
 
+    /// Whether the model says that the task is over with this block.
+    public static func isDone(_ text: String) -> Bool { lines(text).contains { verb($0) == "DONE" } }
+
+    /// The commands alone, to tell a reply that is copied twice from a new one.
+    static func commands(_ text: String) -> [Substring] {
+        lines(text).drop { !$0.hasPrefix("@@ ") }.filter { !$0.hasPrefix("```") && verb($0) != "REPLY" }
+    }
+
+    /// The reply as an answer to `turn`.
+    static func answering(_ turn: String, _ text: String) -> String {
+        replacing(text) { verb($0) == "REPLY" ? "@@ REPLY \(turn)" : nil }
+    }
+
+    /// With the `@@ END` a last `@@ DONE` needs, which is easily forgotten.
+    static func closed(_ text: String) -> String {
+        guard lines(text).last(where: { $0.hasPrefix("@@ ") }).map(verb) == "DONE" else { return text }
+        return replacing(text) { verb($0) == "DONE" ? "@@ DONE\n@@ END" : nil }
+    }
+
+    private static func replacing(_ text: String, _ new: (Substring) -> String?) -> String {
+        text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map { line in
+            new(line.drop { $0 == " " || $0 == "\t" }) ?? String(line)
+        }.joined(separator: "\n")
+    }
+
+    private static func verb(_ line: Substring) -> String {
+        line.hasPrefix("@@ ") ? String(line.dropFirst(3).prefix { !$0.isWhitespace }) : ""
+    }
+
     private static func lines(_ text: String) -> [Substring] {
         text.split(whereSeparator: \.isNewline).map { $0.drop { $0 == " " || $0 == "\t" } }
     }
