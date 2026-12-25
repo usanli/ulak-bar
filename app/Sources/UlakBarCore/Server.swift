@@ -2,7 +2,12 @@ import Foundation
 
 public struct ServerError: Error, CustomStringConvertible {
     public var description: String
-    public init(_ description: String) { self.description = description }
+    /// ulak refused because it is busy or something changed since.
+    public var conflict = false
+    public init(_ description: String, conflict: Bool = false) {
+        self.description = description
+        self.conflict = conflict
+    }
 }
 
 /// One `ulak gui` run without a browser, and its JSON API (ulak/web/server.py).
@@ -117,9 +122,25 @@ public final class Server: @unchecked Sendable {
         _ = try await call("/api/answer", ["id": id, "value": value])
     }
 
-    private func call(_ path: String, _ body: [String: Any]?) async throws -> Data {
+    public func review() async throws -> Review {
+        try JSONDecoder().decode(Review.self, from: try await call("/api/review", nil))
+    }
+
+    public func diff(_ path: String) async throws -> Review.File {
+        let data = try await call("/api/review", ["action": "diff", "path": path])
+        return try JSONDecoder().decode(Review.File.self, from: data)
+    }
+
+    /// Undo, bring back or commit. The hooks of a commit may take minutes.
+    public func review(_ action: String, _ values: [String: Any]) async throws -> ReviewResult {
+        let body = values.merging(["action": action]) { _, new in new }
+        return try JSONDecoder().decode(
+            ReviewResult.self, from: try await call("/api/review", body, timeout: 400))
+    }
+
+    private func call(_ path: String, _ body: [String: Any]?, timeout: Double = 60) async throws -> Data {
         guard let url = URL(string: path, relativeTo: base) else { throw ServerError("bad path") }
-        var request = URLRequest(url: url)
+        var request = URLRequest(url: url, timeoutInterval: timeout)
         request.setValue(token, forHTTPHeaderField: "X-Ulak-Token")
         if let body {
             request.httpMethod = "POST"
@@ -130,7 +151,7 @@ public final class Server: @unchecked Sendable {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard (200..<300).contains(status) else {
             let said = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
-            throw ServerError(said?["error"] as? String ?? "ulak: HTTP \(status)")
+            throw ServerError(said?["error"] as? String ?? "ulak: HTTP \(status)", conflict: status == 409)
         }
         return data
     }

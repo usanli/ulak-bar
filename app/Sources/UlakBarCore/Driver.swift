@@ -74,6 +74,44 @@ public final class Driver {
 
     public func newChat() { perform(flow.newChat()) }
 
+    // What the chat changed
+
+    public func review() async throws -> Review? { try await server?.review() }
+
+    public func diff(_ path: String) async throws -> Review.File? { try await server?.diff(path) }
+
+    /// `what`: all, step (the last one) or files (`paths`). The chat hears of it with the next paste.
+    public func undo(_ what: String, _ paths: [String] = [], force: Bool = false) async throws
+        -> ReviewResult?
+    {
+        try await reviewed("undo", ["what": what, "paths": paths, "force": force])
+    }
+
+    /// Bring back what the undo `step` took away.
+    public func redo(_ step: String) async throws -> ReviewResult? {
+        try await reviewed("redo", ["step": step])
+    }
+
+    public func commit(_ files: [Review.File], _ message: String) async throws -> ReviewResult? {
+        let stamps = Dictionary(files.map { ($0.path, $0.stamp) }, uniquingKeysWith: { a, _ in a })
+        return try await server?.review("commit", ["stamps": stamps, "message": message])
+    }
+
+    /// Put a text for the chat on the clipboard that is not ulak's own request.
+    public func tell(_ note: String) {
+        perform(flow.tell(note, typing: false))
+        changed()
+    }
+
+    private func reviewed(_ action: String, _ values: [String: Any]) async throws -> ReviewResult? {
+        guard let server else { return nil }
+        let result = try await server.review(action, values)
+        guard self.server === server else { return nil }
+        perform(flow.tell(result.note, typing: true))
+        changed()
+        return result
+    }
+
     public func pasted() {
         flow.pasted()
         changed()

@@ -39,10 +39,17 @@ public enum ReplyText {
         replacing(text) { verb($0) == "REPLY" ? "@@ REPLY \(turn)" : nil }
     }
 
-    /// With the `@@ END` a last `@@ DONE` needs, which is easily forgotten.
+    /// With the `@@ END` a last `@@ DONE` needs, which is easily forgotten: below its text,
+    /// before the fence that closes the block.
     static func closed(_ text: String) -> String {
         guard lines(text).last(where: { $0.hasPrefix("@@ ") }).map(verb) == "DONE" else { return text }
-        return replacing(text) { verb($0) == "DONE" ? "@@ DONE\n@@ END" : nil }
+        var all = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline).map(String.init)
+        func start(_ line: String) -> Substring { line.drop { $0 == " " || $0 == "\t" } }
+        guard let done = all.lastIndex(where: { verb(start($0)) == "DONE" }) else { return text }
+        let fence = all[(done + 1)...].firstIndex { start($0).hasPrefix("```") || start($0).hasPrefix("~~~") }
+        // Without a fence the text is one line: what follows may be ordinary talk.
+        all.insert("@@ END", at: fence ?? min(done + 2, all.endIndex))
+        return all.joined(separator: "\n")
     }
 
     private static func replacing(_ text: String, _ new: (Substring) -> String?) -> String {

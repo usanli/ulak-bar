@@ -86,6 +86,20 @@ public struct Flow {
     /// The turn the chat still answers to after `done`, and the commands it sent last.
     private var last: (turn: String, commands: [Substring])?
 
+    /// A text of the app itself for the chat, below the open request or alone.
+    private struct Extra {
+        var text: String
+        var typing: Bool
+        var alone: Bool
+        /// The light to go back to when it is taken back.
+        var before: Light
+        var pasted = false
+    }
+    private var extra: Extra?
+    /// Said when an undo the chat has heard of was undone.
+    static let broughtBack =
+        "I brought back the changes I had undone: the files are again as you left them."
+
     public init() {}
 
     /// The open session, to go on with it another time.
@@ -176,7 +190,9 @@ public struct Flow {
                 typing = typed && relay.part == relay.parts
                 light = typing ? .pasteAndType : .paste
                 if relay.part == relay.parts { typed = false }
-                return [.place(request)]
+                if extra?.pasted == true { extra = nil }
+                extra?.alone = false
+                return [.place(open(request, relay))]
             }
             if asked {
                 // A new text for the open turn is on its way.
@@ -248,6 +264,7 @@ public struct Flow {
         }
         finishing = ReplyText.isDone(text)
         last = finishing ? (turn, commands) : nil
+        extra = nil
         replied = true
         light = .working
         return [.command("reply", ["text": text])]
@@ -258,8 +275,13 @@ public struct Flow {
         guard opened, let state, state.prompt == nil, !asked else { return [] }
         if state.waiting, let request = state.request {
             replied = false
+            if let extra, extra.alone {
+                self.extra?.pasted = false
+                light = extra.typing ? .pasteAndType : .paste
+                return [.place(extra.text)]
+            }
             light = typing ? .pasteAndType : .paste
-            return [.place(request)]
+            return [.place(open(request, state.relay))]
         }
         if state.busy { return [] }
         if state.phase == "ready" { return say() }
@@ -269,7 +291,41 @@ public struct Flow {
 
     /// Another program took the text from the clipboard: it was pasted.
     public mutating func pasted() {
-        if light == .paste || light == .pasteAndType { light = .reply }
+        guard light == .paste || light == .pasteAndType else { return }
+        light = .reply
+        if extra?.alone == true || state?.relay?.part == state?.relay?.parts { extra?.pasted = true }
+    }
+
+    /// Tell the chat something ulak's requests do not say: below the open text when that is
+    /// still to be pasted, else as a text of its own. Nil takes back what was not pasted yet.
+    public mutating func tell(_ text: String?, typing: Bool) -> [Effect] {
+        guard opened, let state, state.prompt == nil else { return [] }
+        guard state.waiting, !replied, !asked, let request = state.request else {
+            return text.map { [.place($0)] } ?? []
+        }
+        var text = text
+        if let old = extra {
+            extra = nil
+            if old.pasted {
+                text = text ?? Flow.broughtBack
+            } else if old.alone {
+                light = old.before
+            }
+            // What the app asks of the chat does not push out what it has to know.
+            if !typing, !old.pasted, let new = text { text = old.text + "\n\n" + new }
+        }
+        let open = light == .paste || light == .pasteAndType
+        guard let text else { return open ? [.place(request)] : [] }
+        extra = Extra(text: text, typing: typing, alone: !open, before: light)
+        if open { return [.place(self.open(request, state.relay))] }
+        light = typing ? .pasteAndType : .paste
+        return [.place(text)]
+    }
+
+    /// The open request, and below its last part what the chat has to hear besides.
+    private func open(_ request: String, _ relay: ServerState.Relay?) -> String {
+        guard let extra, !extra.alone, relay?.part == relay?.parts else { return request }
+        return request + (request.hasSuffix("\n") ? "\n" : "\n\n") + extra.text + "\n"
     }
 
     /// Whether `setMode` and `newChat` can run now; never in the middle of a reply.

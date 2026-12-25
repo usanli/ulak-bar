@@ -78,11 +78,12 @@ from ulak.cli.onboard import UiStore
 from ulak.cli.shell import MODES, NO_IMAGE_BACKENDS, _error_text, _turn
 from ulak.core import update
 from ulak.core.config import GLOBAL_FILE, PROJECT_FILE, Config, describe, format_toml_value
+from ulak.core.gitcommit import COMMIT_TIMEOUT_S
 from ulak.core.loop import StepMachine
 from ulak.core.types import Mode, ModelReply, UlakError
 from ulak.platform.clipboard import Clipboard
 from ulak.tools import ToolRegistry
-from ulak.web import workspace
+from ulak.web import review, workspace
 from ulak.web.chats import (
     FOLDERS_FILE,
     ChatsMixin,
@@ -108,6 +109,7 @@ from ulak.web.core import (
 from ulak.web.history import HistoryMixin
 from ulak.web.relay import RelayMixin
 from ulak.web.sizes import SizesMixin
+from ulak.web.workspace import WorkspaceError
 
 # BLOCK_KINDS, Loaded and WebSession, plus the names `ulak.web.server`
 # and the tests take from this module that now live in the other modules.
@@ -143,6 +145,17 @@ SETTING_KEYS = frozenset(
         "session.keep",
     }
 )
+
+
+class _Call:
+    """One `review_action`: the HTTP thread waits while the worker carries it out."""
+
+    def __init__(self, payload: Mapping[str, Any]) -> None:
+        self.payload = payload
+        self.done = threading.Event()
+        self.dropped = False
+        self.result: dict[str, Any] = {}
+        self.error: UlakError | None = None
 
 
 class WebSession(ChatsMixin, HistoryMixin, RelayMixin, SizesMixin, ConnectionsMixin):
@@ -486,6 +499,9 @@ class WebSession(ChatsMixin, HistoryMixin, RelayMixin, SizesMixin, ConnectionsMi
                 return
             if name == "cancel":
                 continue  # The wake-up of a wait that has ended already.
+            if name == "review":
+                self._run_review(payload)
+                continue
             with self.cond:
                 if self.closed:
                     return
@@ -634,6 +650,90 @@ class WebSession(ChatsMixin, HistoryMixin, RelayMixin, SizesMixin, ConnectionsMi
             machine = self.machine
         session = machine.session if machine is not None else None
         return workspace.changes(session, root, config)
+
+    # Review, undo and commit (ADR 0051)
+
+    def review(self) -> dict[str, Any]:
+        """What the open chat changed since the last commit (`review.Review.overview`)."""
+        root, config = self._workspace_root()
+        with self.cond:
+            machine = self.machine
+        if machine is None:
+            return {"session": None, "git": None, "files": [], "others": [], "others_more": 0}
+        return review.Review(machine.session, root, config).overview()
+
+    def review_action(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """Undo, bring back or commit on the worker, and wait for the result; or read one diff.
+
+        UlakError while a reply is carried out: its writes and these must not mix.
+        """
+        if payload.get("action") == "diff":
+            root, config = self._workspace_root()
+            with self.cond:
+                machine = self.machine
+            if machine is None:
+                raise WorkspaceError("no chat is open", 409)
+            path = str(payload.get("path", ""))
+            return review.Review(machine.session, root, config).diff(path)
+        call = _Call(payload)
+        with self.cond:
+            if self.closed:
+                raise UlakError("the session is closed")
+            if self.busy and not self.waiting:
+                raise UlakError("ulak is working on a reply; try again when it is done")
+            self.commands.put(("review", {"call": call}))
+        if not call.done.wait(COMMIT_TIMEOUT_S + 60):
+            call.dropped = True
+            raise UlakError("no answer in time")
+        if call.error is not None:
+            raise call.error
+        return call.result
+
+    def _run_review(self, payload: Mapping[str, Any]) -> None:
+        call = payload["call"]
+        if call.dropped:
+            return
+        try:
+            call.result = self._review_now(call.payload)
+        except (UlakError, OSError) as error:
+            call.error = error if isinstance(error, UlakError) else UlakError(str(error))
+        except Exception as error:  # noqa: BLE001 - the worker must survive
+            call.error = UlakError(f"internal error: {type(error).__name__}: {error}")
+        finally:
+            call.done.set()
+
+    def _review_now(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        machine = self.machine
+        if machine is None:
+            raise WorkspaceError("no chat is open", 409)
+        root, config = self._workspace_root()
+        found = review.Review(machine.session, root, config)
+        action = payload.get("action")
+        result: dict[str, Any]
+        if action == "commit":
+            stamps = payload.get("stamps")
+            if not isinstance(stamps, dict):
+                raise WorkspaceError("stamps must be an object", 400)
+            result = found.commit(
+                {str(path): str(stamp) for path, stamp in stamps.items()},
+                str(payload.get("message", "")),
+                machine._redact,
+            )
+        elif action in ("undo", "redo"):
+            if action == "redo":
+                files = found.redo(str(payload.get("step", "")))
+            else:
+                paths = payload.get("paths")
+                files = found.undo(
+                    str(payload.get("what", "")),
+                    [str(path) for path in paths] if isinstance(paths, list) else [],
+                    payload.get("force") is True,
+                )
+            result = {"files": files, "note": review.undo_note(machine.session, root)}
+        else:
+            raise WorkspaceError("action must be undo, redo, commit or diff", 400)
+        result["review"] = review.Review(machine.session, root, config).overview()
+        return result
 
     # Updates (ADR 0045): only when the user presses the buttons; answered on the HTTP thread.
 

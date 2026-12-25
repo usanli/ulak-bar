@@ -335,3 +335,80 @@ private func finished() -> Flow {
         flow.copied("````\n@@ REPLY t1\n@@ RUN make\n@@ DONE\n````")
             == [.command("reply", ["text": "````\n@@ REPLY t1\n@@ RUN make\n@@ DONE\n@@ END\n````"])])
 }
+
+@Test func aForgottenEndGoesBelowTheTextOfDone() {
+    #expect(
+        ReplyText.closed("````\n@@ REPLY t1\n@@ RUN make\n@@ DONE\nFix the sign\n````\nBye.")
+            == "````\n@@ REPLY t1\n@@ RUN make\n@@ DONE\nFix the sign\n@@ END\n````\nBye.")
+    #expect(
+        ReplyText.closed("@@ REPLY t1\n@@ RUN make\n@@ DONE\nFix the sign\nBye.")
+            == "@@ REPLY t1\n@@ RUN make\n@@ DONE\nFix the sign\n@@ END\nBye.")
+}
+
+@Test func theChatHearsOfAnUndoWithATextOfItsOwn() {
+    var flow = started()
+    flow.pasted()
+    #expect(flow.tell("undid a.py", typing: true) == [.place("undid a.py")])
+    #expect(flow.light == .pasteAndType)
+    #expect(flow.press() == [.place("undid a.py")])
+    // Brought back before the paste: nothing to say.
+    #expect(flow.tell(nil, typing: true).isEmpty)
+    #expect(flow.light == .reply)
+    // After the paste the chat has to hear that too.
+    _ = flow.tell("undid a.py", typing: true)
+    flow.pasted()
+    #expect(flow.light == .reply)
+    #expect(flow.tell(nil, typing: true) == [.place(Flow.broughtBack)])
+    flow.pasted()
+    // The chat still answers the open turn.
+    #expect(flow.copied("@@ REPLY t1\n@@ READ a.py").count == 1)
+    #expect(flow.receive(waiting("t2")) == [.place("# ulak t2 1")])
+}
+
+@Test func anUndoBeforeThePasteGoesBelowTheOpenText() {
+    var flow = started()
+    _ = flow.copied("@@ REPLY t1\n@@ READ a.py")
+    _ = flow.receive(waiting("t2"))
+    #expect(flow.tell("undid a.py", typing: true) == [.place("# ulak t2 1\n\nundid a.py\n")])
+    #expect(flow.light == .paste)
+    #expect(flow.press() == [.place("# ulak t2 1\n\nundid a.py\n")])
+    #expect(flow.tell("fix this", typing: false) == [.place("# ulak t2 1\n\nundid a.py\n\nfix this\n")])
+    #expect(flow.tell(nil, typing: true) == [.place("# ulak t2 1")])
+}
+
+@Test func anUndoWaitsForTheLastPart() {
+    var flow = started()
+    _ = flow.copied("@@ REPLY t1\n@@ READ a.py")
+    _ = flow.receive(waiting("t2", part: 1, of: 2))
+    #expect(flow.tell("undid a.py", typing: true) == [.place("# ulak t2 1")])
+    flow.pasted()
+    #expect(
+        flow.receive(waiting("t2", part: 2, of: 2)) == [.place("# ulak t2 2\n\nundid a.py\n")])
+}
+
+@Test func afterDoneAnUndoIsToldAndTheOldTurnStillWorks() {
+    var flow = started()
+    _ = flow.copied("````\n@@ REPLY t1\n@@ RUN make\n@@ DONE\nBuild\n@@ END\n````")
+    _ = flow.receive(idle())
+    _ = flow.receive(waiting("t2"))
+    #expect(flow.light == .done)
+    #expect(flow.tell("undid a.py", typing: true) == [.place("undid a.py")])
+    #expect(flow.tell(nil, typing: true).isEmpty)
+    #expect(flow.light == .done)
+    _ = flow.tell("undid a.py", typing: true)
+    flow.pasted()
+    #expect(
+        flow.copied("@@ REPLY t1\n@@ READ a.py")
+            == [.command("reply", ["text": "@@ REPLY t2\n@@ READ a.py"])])
+}
+
+@Test func aDiffIsReadWithItsLineNumbersAndMarks() {
+    let lines = DiffLine.parse("@@ -3,3 +3,4 @@\n def add(a, b):\n-    return a - b\n+    return a + b\n+\n x\n@@ -20 +21 @@\n-old\n+quite new")
+    #expect(lines.map(\.kind) == [.gap, .same, .removed, .added, .added, .same, .gap, .removed, .added])
+    #expect(lines[1].old == 3 && lines[1].new == 3)
+    #expect(lines[2].old == 4 && lines[2].new == nil && lines[3].new == 4 && lines[5].new == 6)
+    #expect(lines[2].changed == nil && lines[7].changed == nil)
+    let pair = DiffLine.parse("@@ -1 +1 @@\n-    return a - b\n+    return a + b")
+    #expect(pair.count == 2 && pair[0].changed == 13..<14 && pair[1].changed == 13..<14)
+    #expect(DiffLine.parse("@@ -0,0 +1 @@\n+x").map(\.new) == [1])
+}

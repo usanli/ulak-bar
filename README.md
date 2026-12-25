@@ -19,6 +19,7 @@
 - **No API key, no browser extension.** It works with the chat you already use.
 - **One place.** Paste, copy, paste. No terminal, no second window.
 - **The chat stays a chat.** Copilot talks in ordinary text and adds one command block only when something has to happen on your Mac.
+- **Nothing happens behind your back.** See every change in green and red, undo it with one click, commit it with another.
 - **You decide.** Five modes, from one that asks at every step to **Mad Bird**, which never asks.
 - **Small and open.** A native app of about 1 MB, with all of its source here.
 
@@ -129,6 +130,28 @@ Lines that start with `@@` are Copilot's commands to your Mac. You never have to
 | The chat got very long | **Move chat**: paste the text, which sums up the progress, into a new Copilot chat and write what you want. |
 | You start something unrelated | **Start afresh**: paste the text into a new Copilot chat and write your new task. |
 
+### See, undo and commit the changes
+
+When Copilot has changed files, the panel shows a row such as **3 files changed +17 −2**. Click it:
+
+<p align="center"><img src="docs/images/changes-en.png" width="880" alt="The changes window: the files on the left, the diff on the right, the commit message and button below"></p>
+
+| You want to | Do this |
+|---|---|
+| See what changed | Choose a file on the left. Green lines are new, red ones are gone. A blue dot marks the files of the last step. |
+| Undo | **Undo this file**, or **Undo** at the top for the last step or for everything. |
+| Take the undo back | **Bring back**, in the bar that appears after an undo. |
+| Commit | Tick the files, look at the message and press **Commit** (<kbd>⌘</kbd><kbd>⏎</kbd>). Copilot has usually written the message for you. |
+
+- **After an undo, Copilot has to know.** A short note is copied for you: paste it into the chat and write below it what you want instead.
+- **Your own work is safe.** If you changed a file after Copilot did, undo leaves it alone and tells you. Files that already had changes of yours before the chat are not ticked for the commit.
+- **A commit stays on your Mac.** Nothing is pushed, and nothing is committed unless you press the button. What you had staged yourself stays staged.
+- **Did a check of the project refuse the commit?** **Let Copilot fix it** copies the error for the chat.
+- Undo works without git too. The commit needs a folder under git.
+
+> [!NOTE]
+> Undo covers the files that Copilot wrote or deleted with its own edits. What a **command** deleted or changed, such as `rm`, cannot be brought back here.
+
 ### Modes and permissions
 
 The mode decides what Copilot can do and when it has to ask you. Change it in the panel whenever you like.
@@ -196,6 +219,7 @@ A small window shows exactly what is about to happen. You can answer in the menu
 - **Ulak Bar itself sends nothing.** It has no account, no telemetry and no server. Its two halves talk over `127.0.0.1` only. A command you allow can use the network, as in a terminal.
 - **Your clipboard is left alone.** Copied text is looked at only while a reply is awaited, and used only if it is one.
 - **Files outside the folder are out of reach.** Copilot's file changes stay in the folder you chose. Commands have no such limit; that is what the permissions are for.
+- **Earlier versions of your files stay on your Mac.** For the undo, Ulak Bar keeps them in the folder `.ulak` of your project.
 - **Secrets are masked.** Text that looks like a password or key is replaced before it is copied. This is a safety net, not a guarantee.
 
 ## Questions
@@ -204,7 +228,7 @@ A small window shows exactly what is about to happen. You can answer in the menu
 
 **Does Copilot get all my files?** No. The first text has a list of the files and the project's instruction file, if there is one. After that go the files Copilot asks to read and the output of commands.
 
-**How do I undo what Copilot did?** In a folder under git, look at it with `git diff` and undo it with git. That is why we suggest such a folder for a start.
+**How do I undo what Copilot did?** Click **files changed** in the panel, then **Undo**. See [above](#see-undo-and-commit-the-changes) for what it covers. Only git or a backup helps against a command that deleted something, which is why we suggest a folder under git.
 
 **Can I work on two folders at once?** No, but you can switch folders in the panel. Each one remembers its own chat.
 
@@ -224,6 +248,7 @@ A small window shows exactly what is about to happen. You can answer in the menu
 | It asks for permission too often | Choose **Auto** or **Mad Bird**. |
 | Replies are cut off | Make the output length smaller in Settings, or measure it. |
 | You lost the text to paste | Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd>; it is copied again. |
+| Undo left a file as it is | It changed after Copilot, by you or by a command such as a formatter. Open the file in the window and choose **Undo this file**, then **Undo anyway**. |
 | Yellow with **!** | Click it. The panel says what happened and offers **Go on**. |
 
 ## Uninstall
@@ -238,6 +263,7 @@ With Homebrew: `brew uninstall --cask ulak-bar`.
 
 - You paste and copy yourself; Ulak Bar does not click in your browser.
 - One folder at a time.
+- Undo does not cover what commands did, and a commit made in the window is undone with git.
 - Ulak Bar does not see what you write in the chat. A move to a new chat takes along the work it did, not your messages.
 - With a clipboard manager, your paste may go unnoticed: the pigeon stays orange, and copying still works.
 

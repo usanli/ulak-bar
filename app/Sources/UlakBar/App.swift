@@ -5,12 +5,15 @@ import UlakBarCore
 import UserNotifications
 
 @MainActor
-final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotificationCenterDelegate {
+final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDelegate,
+    UNUserNotificationCenterDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
     private let driver = Driver()
     private let clipboard = Clipboard()
     private let state = PanelState()
     private let sizes = SizeSettings()
+    private let changes = ChangesState()
+    private var changesWindow: NSWindow?
     private let popover = NSPopover()
     private var approval: ApprovalPanel?
     private var hotKey: HotKey?
@@ -27,10 +30,11 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotif
         popover.behavior = .applicationDefined
         popover.animates = false
         popover.delegate = self
-        let content = NSHostingController(rootView: PanelView(state: state, sizes: sizes))
+        let content = NSHostingController(rootView: PanelView(state: state, sizes: sizes, changes: changes))
         content.sizingOptions = .preferredContentSize
         popover.contentViewController = content
         connect()
+        NSApp.mainMenu = Self.menu()
         approval = ApprovalPanel(
             answer: { [weak self] in self?.driver.answer($0) },
             stopAsking: { [weak self] in self?.stopAsking() })
@@ -90,6 +94,8 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotif
             } catch { NSSound.beep() }
             self?.state.atLogin = SMAppService.mainApp.status == .enabled
         }
+        state.showChanges = { [weak self] in self?.showChanges() }
+        changes.driver = driver
         state.stop = { [weak self] in self?.driver.stop() }
         state.quit = { NSApp.terminate(nil) }
         sizes.place = { [weak self] in self?.clipboard.place($0) }
@@ -122,6 +128,7 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotif
         guard let button = item.button, Date().timeIntervalSince(closedAt) > 0.3 else { return }
         state.atLogin = SMAppService.mainApp.status == .enabled
         refresh()
+        Task { await changes.load() }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         // Typing a length needs the keyboard; a click elsewhere gives it back.
         popover.contentViewController?.view.window?.makeKey()
@@ -137,6 +144,63 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotif
         if case .waiting = sizes.measuring { return }
         state.page = .main
         sizes.close()
+    }
+
+    // The changes window
+
+    private func showChanges() {
+        popover.close()
+        let window = changesWindow ?? makeChangesWindow()
+        changesWindow = window
+        NSApp.activate()
+        window.makeKeyAndOrderFront(nil)
+    }
+
+    private func makeChangesWindow() -> NSWindow {
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 960, height: 620),
+            styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered,
+            defer: false)
+        window.contentViewController = NSHostingController(
+            rootView: ChangesView(state: changes) { [weak self] in self?.driver.tell($0) })
+        window.setContentSize(NSSize(width: 960, height: 620))
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.center()
+        window.setFrameAutosaveName("changes")
+        return window
+    }
+
+    /// Files change outside this app too: look again whenever the user comes back.
+    func windowDidBecomeKey(_ notification: Notification) {
+        changesWindow?.title =
+            words("Değişiklikler", "Changes")
+            + (driver.folder.map { ": " + URL(fileURLWithPath: $0).lastPathComponent } ?? "")
+        Task { await changes.load() }
+    }
+
+    /// Never seen in the menu bar, but without it no text field takes ⌘C, ⌘V or ⌘W.
+    private static func menu() -> NSMenu {
+        let edit = NSMenu(title: words("Düzen", "Edit"))
+        edit.addItem(withTitle: words("Geri Al", "Undo"), action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: words("Kes", "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(
+            withTitle: words("Kopyala", "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(
+            withTitle: words("Yapıştır", "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(
+            withTitle: words("Tümünü Seç", "Select All"), action: #selector(NSText.selectAll(_:)),
+            keyEquivalent: "a")
+        edit.addItem(
+            withTitle: words("Pencereyi Kapat", "Close Window"),
+            action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let main = NSMenu()
+        for menu in [NSMenu(), edit] {
+            let item = NSMenuItem()
+            item.submenu = menu
+            main.addItem(item)
+        }
+        return main
     }
 
     // Clipboard
@@ -175,8 +239,18 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotif
         }
         state.recent = recent
         state.kept = Set(sessions.keys)
+        changes.working = light == .working || light == .approval
         guard light != shown else { return }
         shown = light
+        if driver.folder == nil {
+            changes.clear()
+        } else if light != .working {
+            Task {
+                await changes.load()
+                // After the work the notice says how much there is to look at.
+                if light == .done, shown == .done { notifyDone() }
+            }
+        }
         blink?.invalidate()
         draw(light, bright: true)
         if [.paste, .pasteAndType, .approval].contains(light) {
@@ -192,9 +266,14 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotif
         if light == .approval {
             // The permission window is the notice; a banner would lie on top of it.
             UNUserNotificationCenter.current().removeAllDeliveredNotifications()
-        } else if ![.off, .working, .reply].contains(light) {
-            notify(light.title, light == .done ? light.help : detail)
+        } else if ![.off, .working, .reply, .done].contains(light) {
+            notify(light.title, detail)
         }
+    }
+
+    private func notifyDone() {
+        let count = changes.files.count
+        notify(Light.done.title, (count == 0 ? "" : counted(count) + ". ") + Light.done.help)
     }
 
     private func draw(_ light: Light, bright: Bool) {
@@ -238,7 +317,7 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, UNUserNotif
         _ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse
     ) async {
         // A click brings this app forward; give the browser its place back.
-        await MainActor.run { NSApp.hide(nil) }
+        await MainActor.run { if changesWindow?.isVisible != true { NSApp.hide(nil) } }
     }
 
     // Folders

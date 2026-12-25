@@ -435,6 +435,9 @@ class RelayMixin(SessionCore):
                 if name == "copy":
                     self._place_again(machine)
                     continue
+                if name == "review":
+                    self._run_review(payload)
+                    continue
                 if name == "watch":
                     self._set_watch(bool(payload.get("on")))
                     continue

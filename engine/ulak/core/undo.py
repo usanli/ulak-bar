@@ -30,6 +30,10 @@ comes back later (A to B, B to A, A to B) is a real change and counts each
 time; `undo` events are never merged, because undo writes exactly one per
 reversed change.
 
+`in_effect` lists the changes of turns that no undo has reversed, and
+`reverse` undoes any of them as one step: the app undoes single files and
+only what came after the last commit (ADR 0051).
+
 Events hold hashes and paths, never file content; only `objects/` holds
 the user's bytes (DESIGN 11.5).
 """
@@ -41,6 +45,7 @@ import os
 import re
 import stat
 import sys
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, TypeAlias
@@ -75,18 +80,21 @@ class UndoOutcome:
 
 
 @dataclass(frozen=True)
-class _Change:
+class Change:
+    """One change of one file by a turn ("t<N>") or an undo step ("u<K>")."""
+
     step: str
     path: str
     before: str | None
     after: str | None
     mode: int | None
     seq: int
+    undone: str = ""  # for an undo step: the step it reversed
 
 
 @dataclass
 class _Log:
-    changes: list[_Change]
+    changes: list[Change]
     last_undo: int  # largest K of the "u<K>" ids in the log, 0 for none
 
 
@@ -150,8 +158,39 @@ class UndoStore:
             last[change.step] = change.seq
         return sorted(last, key=last.__getitem__)
 
+    def in_effect(self) -> list[Change]:
+        """The changes of turns that are not undone, oldest first; one brought back counts."""
+        changes = self._log().changes
+        on = dict.fromkeys(range(len(changes)), True)
+        # The change each undo event reversed, by index.
+        target: dict[int, int] = {}
+
+        def switch(index: int, value: bool) -> None:
+            on[index] = value
+            if index in target:
+                switch(target[index], not value)
+
+        for index, change in enumerate(changes):
+            if not change.undone:
+                continue
+            for earlier in range(index - 1, -1, -1):
+                old = changes[earlier]
+                if (
+                    on[earlier]
+                    and (old.step, old.path) == (change.undone, change.path)
+                    and old.before == change.after
+                ):
+                    switch(earlier, False)
+                    target[index] = earlier
+                    break
+        return [c for index, c in enumerate(changes) if on[index] and not c.undone]
+
+    def reverse(self, changes: Sequence[Change], *, force: bool) -> list[UndoOutcome]:
+        """Reverse `changes` (from `in_effect`, oldest first) as one undo step, the latest first."""
+        return self._reverse_all(list(changes), self._log(), force)
+
     def _log(self) -> _Log:
-        changes: list[_Change] = []
+        changes: list[Change] = []
         # The index in `changes` of the last change of each (turn, path).
         previous: dict[tuple[str, str], int] = {}
         last_undo = 0
@@ -165,10 +204,12 @@ class UndoStore:
                 if event.get("status") not in _CHANGED:
                     continue
                 step = match.group(0)
+                undone = _text(event.get("undone"))
             elif kind in _FILE_EVENTS:
                 step = _text(event.get("turn"))
                 if not _TURN_RE.fullmatch(step):
                     continue
+                undone = ""
             else:
                 continue
             path = event.get("path")
@@ -187,14 +228,14 @@ class UndoStore:
                 if (old.before, old.after) == (before, after):
                     # The same change logged twice in a row: count it once.
                     if old.mode is None and mode is not None:
-                        changes[index] = _Change(
+                        changes[index] = Change(
                             old.step, old.path, old.before, old.after, mode, old.seq
                         )
                     continue
             seq = event.get("seq")
             previous[(step, path)] = len(changes)
             changes.append(
-                _Change(step, path, before, after, mode, seq if isinstance(seq, int) else 0)
+                Change(step, path, before, after, mode, seq if isinstance(seq, int) else 0, undone)
             )
         return _Log(changes, last_undo)
 
@@ -227,13 +268,13 @@ class UndoStore:
         log = self._log()
         return self._reverse_all([c for c in log.changes if c.seq > seq], log, force)
 
-    def _reverse_all(self, changes: list[_Change], log: _Log, force: bool) -> list[UndoOutcome]:
+    def _reverse_all(self, changes: list[Change], log: _Log, force: bool) -> list[UndoOutcome]:
         if not changes:
             return []
         undo_id = f"{UNDO_STEP_PREFIX}{log.last_undo + 1}"
         return [self._reverse(change, undo_id, force) for change in reversed(changes)]
 
-    def _reverse(self, change: _Change, undo_id: str, force: bool) -> UndoOutcome:
+    def _reverse(self, change: Change, undo_id: str, force: bool) -> UndoOutcome:
         resolved = self.files.policy.resolve(change.path, for_write=True)
         raw: bytes | None = None
         current: str | None = None
@@ -340,7 +381,7 @@ def _sha_or_none(value: Any) -> str | None | Literal[False]:
     return False
 
 
-def _changed_since(current: str | None, change: _Change) -> str:
+def _changed_since(current: str | None, change: Change) -> str:
     step = change.step
     if current is None:
         return f"the file was deleted after {step}"

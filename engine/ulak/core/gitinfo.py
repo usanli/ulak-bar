@@ -206,6 +206,26 @@ class GitInfo:
         out = self._ok("rev-parse", "--is-inside-work-tree")
         return out is not None and out.strip() == b"true"
 
+    def is_secret(self, rel: str) -> bool:
+        """Whether `rel` is one of the files whose content never leaves the computer."""
+        return self._secret(rel)
+
+    def ignored(self, rel: str) -> bool | None:
+        """Whether git ignores `rel`; None when git cannot tell."""
+        if not _usable(rel):
+            return None
+        # Not check-ignore, which refuses the literal pathspecs of _BASE_ARGS.
+        out = self._ok("ls-files", "--others", "--ignored", "--exclude-standard", "-z", "--", rel)
+        return None if out is None else bool(out)
+
+    def head(self) -> tuple[str, bool] | None:
+        """(branch, merging); the branch is "" for a detached HEAD, None outside a work tree."""
+        if not self.available():
+            return None
+        out = self._ok("symbolic-ref", "--quiet", "--short", "HEAD")
+        branch = "" if out is None else out.decode("utf-8", errors="replace").strip()
+        return branch, self._ok("rev-parse", "--verify", "--quiet", "MERGE_HEAD") is not None
+
     def _prefix(self) -> str | None:
         """The root relative to the top level of the work tree (`sub/` or ""), or None."""
         out = self._ok("rev-parse", "--show-prefix")

@@ -31,6 +31,7 @@ final class PanelState: ObservableObject {
     var setMode: (UlakBarCore.Mode) -> Void = { _ in }
     var setNotifications: (Bool) -> Void = { _ in }
     var setAtLogin: (Bool) -> Void = { _ in }
+    var showChanges: () -> Void = {}
     var stop: () -> Void = {}
     var quit: () -> Void = {}
 }

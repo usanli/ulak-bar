@@ -17,6 +17,7 @@
 - **API anahtarı da tarayıcı eklentisi de gerekmez.** Zaten kullandığınız sohbetle çalışır.
 - **Her şey tek yerde.** Yapıştır, kopyala, yapıştır. Terminal yok, ikinci pencere yok.
 - **Sohbet sohbet gibi kalır.** Copilot normal yazıyla konuşur; yalnızca bilgisayarınızda bir şey yapılacaksa tek bir komut bloğu ekler.
+- **Habersiz iş yok.** Her değişikliği yeşil ve kırmızıyla görür, bir tıkla geri alır, bir tıkla commit edersiniz.
 - **Karar sizin.** Her adımda soran moddan hiç sormayan **Deli Kuş**'a kadar beş mod var.
 - **Küçük ve açık.** Yaklaşık 1 MB'lık bir Mac uygulaması; kaynak kodunun tamamı burada.
 
@@ -127,6 +128,28 @@ Testler: `./app/test.sh`.
 | Sohbet çok uzadı | **Sohbeti taşı**: ilerlemeyi özetleyen metni yeni bir Copilot sohbetine yapıştırıp ne istediğinizi yazın. |
 | Bambaşka bir işe geçiyorsunuz | **Sıfırdan başla**: metni yeni bir Copilot sohbetine yapıştırıp yeni işinizi yazın. |
 
+### Değişiklikleri görün, geri alın, commit edin
+
+Copilot dosya değiştirdiğinde panelde **3 dosya değişti +17 −2** gibi bir satır çıkar. Tıklayın:
+
+<p align="center"><img src="docs/images/changes-tr.png" width="880" alt="Değişiklikler penceresi: solda dosyalar, sağda fark, altta commit mesajı ve düğmesi"></p>
+
+| Ne yapmak istiyorsunuz? | Nasıl? |
+|---|---|
+| Ne değiştiğini görmek | Soldan bir dosya seçin. Yeşil satırlar yeni, kırmızılar silinmiş. Mavi nokta, son adımda değişen dosyaları gösterir. |
+| Geri almak | **Bu dosyayı geri al**, ya da üstteki **Geri al** ile son adımı veya hepsini. |
+| Geri almaktan vazgeçmek | Geri aldıktan sonra çıkan şeritteki **Geri getir**. |
+| Commit etmek | Dosyaları işaretleyin, mesaja bakın ve **Commit et** düğmesine basın (<kbd>⌘</kbd><kbd>⏎</kbd>). Mesajı çoğunlukla Copilot hazır yazmış olur. |
+
+- **Geri alınca Copilot'un da bilmesi gerekir.** Kısa bir not sizin için kopyalanır: sohbete yapıştırıp altına bunun yerine ne istediğinizi yazın.
+- **Kendi emeğiniz güvende.** Copilot'tan sonra siz bir dosyayı değiştirdiyseniz geri alma o dosyaya dokunmaz ve size söyler. Sohbetten önce değişikliğiniz olan dosyalar commit için işaretli gelmez.
+- **Commit Mac'inizde kalır.** Push yapılmaz; siz düğmeye basmadan commit de edilmez. Kendi sahnelediğiniz (staged) dosyalar olduğu gibi kalır.
+- **Projenin bir kontrolü commit'i reddetti mi?** **Copilot'a düzelttir** hatayı sohbet için kopyalar.
+- Geri alma git olmadan da çalışır. Commit için klasörün git altında olması gerekir.
+
+> [!NOTE]
+> Geri alma, Copilot'un kendi düzenlemeleriyle yazdığı veya sildiği dosyaları kapsar. `rm` gibi bir **komutun** sildiği veya değiştirdiği şey buradan geri getirilemez.
+
 ### Modlar ve izinler
 
 Mod, Copilot'un ne yapabileceğini ve size ne zaman soracağını belirler. Panelden istediğiniz an değiştirebilirsiniz.
@@ -194,6 +217,7 @@ Küçük bir pencere tam olarak ne yapılacağını gösterir. Panelden de cevap
 - **Ulak Bar'ın kendisi hiçbir yere veri göndermez.** Hesap, telemetri ve sunucu yoktur. Uygulamanın iki parçası yalnızca `127.0.0.1` üzerinden konuşur. İzin verdiğiniz bir komut, terminalde olduğu gibi ağı kullanabilir.
 - **Panonuza karışmaz.** Kopyaladığınız metne yalnızca cevap beklenirken bakılır; cevap değilse kullanılmaz.
 - **Klasörün dışına yazamaz.** Copilot'un dosya değişiklikleri seçtiğiniz klasörle sınırlıdır. Çalıştırdığı komutlar için bu sınır yoktur; izinler bunun içindir.
+- **Dosyalarınızın önceki halleri Mac'inizde kalır.** Ulak Bar bunları geri alma için projenizin `.ulak` klasöründe tutar.
 - **Gizli bilgiler maskelenir.** Parola veya anahtara benzeyen metin, kopyalanmadan önce değiştirilir. Bu ek bir önlemdir, garanti değildir.
 
 ## Sık sorulanlar
@@ -202,7 +226,7 @@ Küçük bir pencere tam olarak ne yapılacağını gösterir. Panelden de cevap
 
 **Dosyalarımın tamamı Copilot'a mı gider?** Hayır. İlk metinde dosya listesi ve projenin talimat dosyası (varsa) bulunur. Sonrasında Copilot'un okumak istediği dosyalar ve komut çıktıları gider.
 
-**Copilot'un yaptığını nasıl geri alırım?** Klasör git altındaysa `git diff` ile bakıp git ile geri alabilirsiniz. Bu yüzden önce git altında bir klasörde denemenizi öneririz.
+**Copilot'un yaptığını nasıl geri alırım?** Panelde **dosya değişti** satırına, sonra **Geri al** düğmesine tıklayın. Neleri kapsadığı [yukarıda](#değişiklikleri-görün-geri-alın-commit-edin). Bir komutun sildiği şeye karşı yalnızca git veya yedek işe yarar; git altında bir klasör önermemizin nedeni bu.
 
 **İki klasörde aynı anda çalışabilir miyim?** Hayır, ama panelden klasör değiştirebilirsiniz. Her klasör kendi sohbetini hatırlar.
 
@@ -222,6 +246,7 @@ Küçük bir pencere tam olarak ne yapılacağını gösterir. Panelden de cevap
 | Çok sık izin istiyor | **Otomatik** veya **Deli Kuş** modunu seçin. |
 | Cevaplar yarıda kesiliyor | Ayarlar'da çıkış uzunluğunu küçültün veya ölçün. |
 | Yapıştırılacak metni kaybettiniz | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd> tuşlarına basın; tekrar kopyalanır. |
+| Geri alma bir dosyaya dokunmadı | O dosya Copilot'tan sonra da değişmiş; siz ya da biçimlendirici gibi bir komut değiştirmiştir. Pencerede dosyayı açıp **Bu dosyayı geri al**, sonra **Yine de geri al** deyin. |
 | Sarı güvercin ve **!** | Tıklayın. Panel ne olduğunu söyler ve **Devam et** seçeneğini sunar. |
 
 ## Kaldırma
@@ -236,6 +261,7 @@ Homebrew ile kurduysanız: `brew uninstall --cask ulak-bar`.
 
 - Yapıştırma ve kopyalama sizdedir; Ulak Bar tarayıcınızda tıklama yapmaz.
 - Aynı anda tek klasör.
+- Geri alma, komutların yaptıklarını kapsamaz; pencereden yapılan bir commit git ile geri alınır.
 - Sohbete kendi yazdıklarınızı Ulak Bar görmez. Yeni sohbete taşırken yaptığı işleri aktarır, sizin mesajlarınızı aktarmaz.
 - Bir pano yöneticisi kullanıyorsanız yapıştırdığınız fark edilmeyebilir; güvercin turuncu kalır ama kopyalama yine çalışır.
 

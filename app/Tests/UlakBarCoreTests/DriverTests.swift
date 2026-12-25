@@ -224,3 +224,71 @@ func fittingLimitsKeepLongOutputsInOneMessage(fitting: Bool) async throws {
     #expect(clipboard.count <= 16_000)
     #expect(clipboard.prefix(200).contains("part 1") == !fitting)
 }
+
+/// Look, undo, bring back and commit, with a real git repository.
+@MainActor
+@Test(.enabled(if: launcher != nil))
+func changesAreShownUndoneAndCommitted() async throws {
+    let files = FileManager.default
+    let base = files.temporaryDirectory.appendingPathComponent("ulak-bar-test-\(UUID().uuidString)")
+    defer { try? files.removeItem(at: base) }
+    let project = base.appendingPathComponent("proje ğüş")
+    try files.createDirectory(at: project, withIntermediateDirectories: true)
+    let source = project.appendingPathComponent("calc.py")
+    try "def add(a, b):\n    return a - b\n".write(to: source, atomically: true, encoding: .utf8)
+    let settings = base.appendingPathComponent("gitconfig")
+    try "[user]\n\tname = Test\n\temail = test@example.invalid\n[init]\n\tdefaultBranch = main\n"
+        .write(to: settings, atomically: true, encoding: .utf8)
+    var environment = ProcessInfo.processInfo.environment
+    environment["ULAK_CONFIG_DIR"] = base.appendingPathComponent("config").path
+    environment["GIT_CONFIG_GLOBAL"] = settings.path
+    environment["GIT_CONFIG_NOSYSTEM"] = "1"
+    func git(_ words: String...) throws -> String {
+        let process = Process()
+        let pipe = Pipe()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = ["-C", project.path] + words
+        process.environment = environment
+        process.standardOutput = pipe
+        try process.run()
+        let said = pipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return String(decoding: said, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+    _ = try git("init", "-q")
+    _ = try git("add", "calc.py")
+    _ = try git("commit", "-qm", "start")
+
+    var clipboard = ""
+    let driver = Driver()
+    driver.place = { clipboard = $0 }
+    defer { driver.stop() }
+    driver.open(project.path, mode: .auto, command: [launcher!], environment: environment, home: base)
+    try await until("first request") { clipboard.hasPrefix("# ulak t1") }
+    driver.pasted()
+    driver.copied(
+        "````\n@@ REPLY t1\n@@ EDIT calc.py\n@@ SEARCH\n    return a - b\n@@ REPLACE\n    return a + b\n"
+            + "@@ END\n@@ DONE\nFix the sign in add\n````")
+    try await until("done") { driver.flow.light == .done }
+
+    var review = try #require(try await driver.review())
+    #expect(review.files.map(\.path) == ["calc.py"] && review.git?.branch == "main")
+    #expect(review.message == "Fix the sign in add")
+    #expect(DiffLine.parse(review.files[0].diff ?? "").map(\.kind) == [.same, .removed, .added])
+
+    let undone = try #require(try await driver.undo("all"))
+    #expect(try String(contentsOf: source, encoding: .utf8).contains("a - b"))
+    try await until("the note for the chat") { clipboard.contains("- calc.py") }
+    #expect(driver.flow.light == .pasteAndType)
+    _ = try await driver.redo(try #require(undone.review.redo).step)
+    #expect(try String(contentsOf: source, encoding: .utf8).contains("a + b"))
+    #expect(driver.flow.light == .done)
+
+    review = try #require(try await driver.review())
+    let done = try #require(try await driver.commit(review.files, review.message ?? ""))
+    #expect(done.failed == nil && done.review.files.isEmpty)
+    #expect(try git("log", "-1", "--format=%s") == "Fix the sign in add")
+    #expect(try git("show", "--format=", "--name-only") == "calc.py")
+    // A second time the list is out of date.
+    await #expect(throws: ServerError.self) { _ = try await driver.commit(review.files, "again") }
+}

@@ -33,6 +33,12 @@ small JSON API:
   for the viewer, through the path policy as a READ (G7);
 - `GET  /api/changes` the open chat's net changes with a diff per file
   for the Changes tab (G7);
+- `GET  /api/review` what the open chat changed since the last commit:
+  the files with their diffs, the other changes git sees, a commit
+  message to start from (ADR 0051);
+- `POST /api/review` `{"action": "undo" | "redo" | "commit" | "diff", ...}`
+  (`WebSession.review_action`); 409 while a reply is carried out or when
+  a file changed after it was shown;
 - `GET  /api/contents` what the open relay request carries, item by
   item without the text (G10), or null;
 - `POST /api/update` `{"action": "check"}` or `{"action": "install"}`:
@@ -296,9 +302,9 @@ class _Handler(BaseHTTPRequestHandler):
         if path == "/api/contents":
             self._json(200, {"contents": session.request_contents()})
             return
-        if path == "/api/changes":
+        if path in ("/api/changes", "/api/review"):
             try:
-                self._json(200, session.changes())
+                self._json(200, session.changes() if path == "/api/changes" else session.review())
             except WorkspaceError as error:
                 self._error(error.status, str(error))
             except (UlakError, OSError) as error:
@@ -354,6 +360,14 @@ class _Handler(BaseHTTPRequestHandler):
                 self._json(200, session.browse(where))
             except (UlakError, OSError) as error:
                 self._error(404, str(error))
+            return
+        if path == "/api/review":
+            try:
+                self._json(200, session.review_action(body))
+            except WorkspaceError as error:
+                self._error(error.status, str(error))
+            except UlakError as error:
+                self._error(409, printable_error(str(error), session.config))
             return
         if path in ("/api/tree", "/api/file"):
             where = body.get("path", "")

@@ -5,6 +5,7 @@ import UlakBarCore
 struct PanelView: View {
     @ObservedObject var state: PanelState
     @ObservedObject var sizes: SizeSettings
+    @ObservedObject var changes: ChangesState
 
     static let width: CGFloat = 374
 
@@ -33,7 +34,10 @@ struct PanelView: View {
             .padding(14)
             .background(Color(nsColor: Pigeon.night), in: RoundedRectangle(cornerRadius: 12))
             card
-            if state.folder != nil { chat }
+            if state.folder != nil {
+                if !changes.files.isEmpty { changed }
+                chat
+            }
             modes
             folders
             Divider()
@@ -81,6 +85,28 @@ struct PanelView: View {
     }
 
     private var tint: Color { state.light.colour.map { Color(nsColor: $0) } ?? .secondary }
+
+    private var changed: some View {
+        Button(action: state.showChanges) {
+            HStack(spacing: 8) {
+                Image(systemName: "plus.forwardslash.minus").foregroundStyle(.secondary)
+                Text(counted(changes.files.count)).fontWeight(.medium)
+                Counts(added: changes.review?.added ?? 0, removed: changes.review?.removed ?? 0)
+                Spacer()
+                Text(words("Gör", "Look")).foregroundStyle(.secondary)
+                Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(.secondary)
+            }
+            .font(.system(size: 13)).padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(
+            words(
+                "Ne değiştiğine bak, geri al ya da commit et.",
+                "See what changed, undo it or commit it."))
+    }
 
     private var chat: some View {
         HStack(spacing: 8) {
@@ -148,6 +174,11 @@ struct PanelView: View {
                 IconButton("stop.circle", words("Durdur", "Stop"), action: state.stop)
             }
             Spacer()
+            if state.folder != nil {
+                IconButton(
+                    "plus.forwardslash.minus", words("Değişiklikler", "Changes"),
+                    action: state.showChanges)
+            }
             IconButton("gearshape", words("Ayarlar", "Settings")) {
                 state.page = .settings
                 sizes.load()
