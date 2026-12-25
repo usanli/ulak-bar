@@ -133,6 +133,8 @@ You never write these yourself; you only tell Copilot in your own words what you
 | `RUN` | Runs a command. | "Install the packages." |
 | `CHECK` | Runs the project's tests or checks. If they pass, Copilot gets one line, otherwise only the errors and the code they point to. | "Make sure the tests pass." |
 | `UNDO` | Takes back Copilot's last change, or the last one of a single file. | "That was worse, undo it." |
+| `NOTE` | Keeps a line that every new chat about this project starts with, or forgets one. | "Keep in mind: never touch the `legacy` folder." |
+| `REPORT` | Gathers what was tried: the changes that stand, what was refused and why, and the last errors. | "You're going round in circles, get a report." |
 | `DONE` | Says that the work is finished. | |
 
 ### Documents
@@ -149,6 +151,12 @@ Put the document into the project folder and name it in the chat: "Read analysis
 - **Long ones come in parts.** Copilot first gets a list of what the document holds, such as its headings, pages or sheets, and its beginning. Then it asks for the part it needs. What it reads at once never exceeds one message of your chat. The same goes for long code files.
 - **Nothing leaves your Mac for this.** The document is read by a part of the app that has no network and cannot write files. What Copilot asks for goes into the text you paste, with secrets masked, as with any file.
 - **Documents are only read.** Copilot does not change them. Scanned pages, pictures and files that ask for a password cannot be read.
+
+### Notes that stay
+
+Tell Copilot what should hold in every chat: "Keep in mind that our screens follow the pattern in `OrderForm`." It keeps a line, and every new chat in this folder starts with it. "Forget the note about the screens" drops it.
+
+The notes are in `.ulak/notes.md` in your project folder, one per line, 30 at most. You can read and change the file yourself. Git leaves the folder out, so your team does not get them; what everyone should know belongs in `AGENTS.md`. The notes reach Copilot with the first text of a new chat. Something that looks like a password is not kept.
 
 ### Going on with the chat
 

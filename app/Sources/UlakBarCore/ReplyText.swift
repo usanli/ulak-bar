@@ -26,8 +26,12 @@ public enum ReplyText {
         return nil
     }
 
-    /// Whether the model says that the task is over with this block.
-    public static func isDone(_ text: String) -> Bool { lines(text).contains { verb($0) == "DONE" } }
+    /// Whether the task is over with this block: the model says so, or it only keeps notes,
+    /// which need no answer.
+    public static func isDone(_ text: String) -> Bool {
+        let verbs = lines(text).map(verb).filter { !["", "REPLY", "END"].contains($0) }
+        return verbs.contains("DONE") || !verbs.isEmpty && verbs.allSatisfy { $0 == "NOTE" }
+    }
 
     /// The commands alone, to tell a reply that is copied twice from a new one.
     static func commands(_ text: String) -> [Substring] {

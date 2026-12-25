@@ -1240,7 +1240,7 @@ class NextStepTests(unittest.TestCase):
                 ("@@ PATCH a.py",),
                 "unknown_verb",
                 "the commands are READ, FIND, TREE, RUN, "
-                "EDIT, CREATE, REWRITE, DELETE, CHECK, UNDO, DONE",
+                "EDIT, CREATE, REWRITE, DELETE, CHECK, UNDO, NOTE, REPORT, DONE",
             ),
             (
                 "truncated block",

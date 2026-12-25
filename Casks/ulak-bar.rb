@@ -1,6 +1,6 @@
 cask "ulak-bar" do
-  version "0.6.0"
-  sha256 "df2614708ada3e17029ef009868b11254c79fe46d9bef30b80d5f1596f53c46e"
+  version "0.7.0"
+  sha256 "c3e625da5272c6276f5fe651d1e1ef4a41c93461a417e74c811c673332a58126"
 
   url "https://github.com/usanli/ulak-bar/releases/download/v#{version}/Ulak-Bar.zip"
   name "Ulak Bar"

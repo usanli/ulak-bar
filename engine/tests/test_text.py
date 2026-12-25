@@ -60,9 +60,9 @@ class FirstTextTests(MachineTestCase):
         self.assertTrue(whole.endswith("## My message\ndo the task\n"))
 
     def test_the_commands_of_each_mode(self) -> None:
-        looking = ["READ", "FIND", "TREE"]
-        changing = [*looking, "RUN", "EDIT", "CREATE", "REWRITE", "DELETE"]
-        changing += ["CHECK", "UNDO", "DONE"]
+        looking = ["READ", "FIND", "TREE", "NOTE"]
+        changing = ["READ", "FIND", "TREE", "RUN", "EDIT", "CREATE", "REWRITE", "DELETE"]
+        changing += ["CHECK", "UNDO", "NOTE", "REPORT", "DONE"]
         modes: tuple[tuple[Mode, list[str]], ...] = (
             ("ask", looking), ("plan", looking), ("edit", changing), ("auto", changing),
         )  # fmt: skip

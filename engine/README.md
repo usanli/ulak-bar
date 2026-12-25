@@ -9,7 +9,7 @@ brings packages of its own.
 |---|---|
 | `ulak/app/` | The local API the menu bar app talks to, the message sizes, and undo and commit. |
 | `ulak/core/` | The flow of a chat, the texts, the parser of replies, permissions, edits, undo and secrets. |
-| `ulak/tools/` | One module per command: READ, FIND, TREE, RUN, EDIT, CREATE, REWRITE, DELETE, CHECK, UNDO, DONE. |
+| `ulak/tools/` | One module per command: READ, FIND, TREE, RUN, EDIT, CREATE, REWRITE, DELETE, CHECK, UNDO, NOTE, REPORT, DONE. |
 | `ulak/prompts/` | The words Copilot reads. |
 | `ulak/platform/` | Files, paths and processes on each system. |
 | `documents/` | The [document reader](documents/README.md): Word, Excel, PowerPoint, PDF and others to Markdown, in a process of its own. |

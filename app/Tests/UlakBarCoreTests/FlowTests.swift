@@ -350,6 +350,10 @@ private func finished() -> Flow {
     #expect(
         ReplyText.closed("@@ REPLY t1\n@@ RUN make\n@@ DONE\nFix the sign\nBye.")
             == "@@ REPLY t1\n@@ RUN make\n@@ DONE\nFix the sign\n@@ END\nBye.")
+    // Notes alone need no answer either.
+    #expect(ReplyText.isDone("````\n@@ REPLY t1\n@@ NOTE Use tabs\n@@ NOTE forget make\n````"))
+    #expect(!ReplyText.isDone("````\n@@ REPLY t1\n@@ NOTE Use tabs\n@@ READ a.py\n````"))
+    #expect(!ReplyText.isDone("@@ REPLY t1"))
 }
 
 @Test func theChatHearsOfAnUndoWithATextOfItsOwn() {

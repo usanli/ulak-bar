@@ -22,6 +22,7 @@ from ulak.core.project import test_commands
 from ulak.core.redact.redactor import PLACEHOLDER_RE
 from ulak.core.step_core import MachineCore, _one_line, _refused_text
 from ulak.core.step_types import REFUSALS_TO_STOP, REFUSALS_TO_WARN, Applied, TickOutcome
+from ulak.core.text import argument
 from ulak.core.types import (
     BODY_FIELDS,
     WRITE_ACTIONS,
@@ -740,6 +741,7 @@ class ApplyMixin(MachineCore):
             fields: dict[str, Any] = {
                 "block": action.block_index,
                 "verb": self._verb(action),
+                "target": argument(action),
                 "status": result.status,
                 "summary": result.summary,
             }

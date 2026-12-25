@@ -1,7 +1,7 @@
 """What follows a reply that was carried out.
 
-The model's DONE ends the user's message when nothing in the results needs
-the model; a block refused again and again and the limits stop it;
+The model's DONE, and a reply of notes alone, end the user's message when
+nothing in the results needs the model; a block refused again and again and the limits stop it;
 otherwise the next text is made.
 """
 
@@ -27,12 +27,13 @@ from ulak.core.step_types import (
 from ulak.core.text import escape_content
 from ulak.core.types import (
     WRITE_ACTIONS,
-    CheckProject,
     ActionResult,
+    CheckProject,
     Finish,
     ParseProblem,
     PolicyRefusal,
     RunCommand,
+    SaveNote,
     UndoChange,
 )
 
@@ -63,6 +64,10 @@ class DecideMixin(MachineCore):
             state.pending_results = [
                 result for result in state.pending_results if not isinstance(result.action, Finish)
             ]
+        elif state.pending_results and not self._model_must_see():
+            if all(isinstance(r.action, SaveNote) for r in state.pending_results):
+                # There is nothing the model waits for.
+                return self._end_message("DONE", "noted")
         repeated = [block for block in state.refused_blocks if block.times >= REFUSALS_TO_STOP]
         if repeated:
             # Before the limits: when both apply, this reason says what to do.
@@ -191,7 +196,7 @@ class DecideMixin(MachineCore):
         if self._last_problems():
             return True
         for result in self.state.pending_results:
-            quiet = (*WRITE_ACTIONS, RunCommand, CheckProject, UndoChange, Finish)
+            quiet = (*WRITE_ACTIONS, RunCommand, CheckProject, UndoChange, SaveNote, Finish)
             if not isinstance(result.action, quiet):
                 return True
             if result.status not in ("ok", "applied", "already_applied"):

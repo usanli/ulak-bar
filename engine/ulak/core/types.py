@@ -89,6 +89,17 @@ class UndoChange(ActionBase):
 
 
 @dataclass(frozen=True)
+class SaveNote(ActionBase):
+    text: str = ""
+    forget: bool = False  # drop the note that has these words
+
+
+@dataclass(frozen=True)
+class ReportProgress(ActionBase):
+    """What was tried in this session."""
+
+
+@dataclass(frozen=True)
 class Finish(ActionBase):
     summary: str = ""
 
@@ -104,6 +115,8 @@ Action: TypeAlias = (
     | DeleteFile
     | CheckProject
     | UndoChange
+    | SaveNote
+    | ReportProgress
     | Finish
 )
 

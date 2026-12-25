@@ -24,8 +24,10 @@ from ulak.core.types import (
     Hunk,
     ListTree,
     ReadFile,
+    ReportProgress,
     RewriteFile,
     RunCommand,
+    SaveNote,
     ToolArgError,
     ToolSpec,
 )
@@ -45,6 +47,8 @@ BUILTIN = {
     "DELETE": DeleteFile,
     "CHECK": CheckProject,
     "UNDO": UndoChange,
+    "NOTE": SaveNote,
+    "REPORT": ReportProgress,
     "DONE": Finish,
 }
 
@@ -70,21 +74,21 @@ class RegistryTests(unittest.TestCase):
 
     def test_for_mode_ask_subset(self) -> None:
         verbs = {s.verb for s in registry().for_mode("ask")}
-        self.assertEqual(verbs, {"READ", "FIND", "TREE", "DONE"})
+        self.assertEqual(verbs, {"READ", "FIND", "TREE", "NOTE", "DONE"})
         self.assertNotIn("EDIT", verbs)
 
     def test_for_mode_plan_and_edit(self) -> None:
         reg = registry()
         self.assertEqual(
             {s.verb for s in reg.for_mode("plan")},
-            {"READ", "FIND", "TREE", "DONE"},
+            {"READ", "FIND", "TREE", "NOTE", "DONE"},
         )
         self.assertEqual({s.verb for s in reg.for_mode("edit")}, set(BUILTIN))
         self.assertEqual({s.verb for s in reg.for_mode("auto")}, set(BUILTIN))
 
     def test_kinds(self) -> None:
         kinds = {s.verb: s.kind for s in registry().all()}
-        for verb in ("READ", "FIND", "TREE", "RUN", "DELETE", "CHECK", "UNDO"):
+        for verb in ("READ", "FIND", "TREE", "RUN", "DELETE", "CHECK", "UNDO", "NOTE", "REPORT"):
             self.assertEqual(kinds[verb], "single_line", verb)
         for verb in ("CREATE", "REWRITE", "DONE"):
             self.assertEqual(kinds[verb], "body", verb)

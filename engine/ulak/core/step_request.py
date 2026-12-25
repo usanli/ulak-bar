@@ -93,8 +93,8 @@ class RequestMixin(MachineCore):
         """The lines that tell the model a block was refused again."""
         return [
             f"{_refused_text(block)} was refused {block.times} times in a row. READ the file as "
-            "it is now and send a corrected, complete block, or a smaller change. After "
-            f"{REFUSALS_TO_STOP} refusals in a row ulak stops."
+            "it is now and send a corrected, complete block, or a smaller change; "
+            f"REPORT lists what was tried. After {REFUSALS_TO_STOP} refusals in a row ulak stops."
             for block in self.state.refused_blocks
             if REFUSALS_TO_WARN <= block.times < REFUSALS_TO_STOP
         ]

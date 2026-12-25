@@ -131,6 +131,8 @@ Bunları siz yazmazsınız; ne istediğinizi Copilot'a kendi cümlelerinizle sö
 | `RUN` | Komut çalıştırır. | "Paketleri kur." |
 | `CHECK` | Projenin testlerini veya kontrollerini çalıştırır. Geçerse Copilot'a tek satır, geçmezse yalnızca hatalar ve gösterdikleri kod gider. | "Testlerin geçtiğinden emin ol." |
 | `UNDO` | Copilot'un son değişikliğini veya tek bir dosyadaki son değişikliği geri alır. | "Bu daha kötü oldu, geri al." |
+| `NOTE` | Bu projedeki her yeni sohbetin başında yer alacak bir satır kaydeder veya siler. | "Aklında tut: `legacy` klasörüne dokunma." |
+| `REPORT` | Neler denendiğini toplar: duran değişiklikler, reddedilenler ve nedenleri, son hatalar. | "Aynı yerde dönüyorsun, rapor al." |
 | `DONE` | İşin bittiğini bildirir. | |
 
 ### Belgeler
@@ -147,6 +149,12 @@ Belgeyi proje klasörüne koyun ve sohbette adını söyleyin: "analiz.docx'i ok
 - **Uzun belgeler parça parça gider.** Copilot önce belgede ne olduğunun listesini (başlıklar, sayfalar veya Excel sayfaları) ve belgenin başını görür. Sonra gereken bölümü ister. Tek seferde okunan, sohbetinizin bir mesajına sığandan fazla olmaz. Uzun kod dosyalarında da böyledir.
 - **Bunun için Mac'inizden dışarı hiçbir şey çıkmaz.** Belgeyi, uygulamanın ağa bağlanamayan ve dosya yazamayan bir parçası okur. Copilot'un istediği bölüm, her dosyada olduğu gibi gizli bilgiler maskelenerek yapıştırdığınız metne eklenir.
 - **Belgeler yalnızca okunur.** Copilot onları değiştirmez. Taranmış sayfalar, resimler ve parola isteyen dosyalar okunamaz.
+
+### Kalıcı notlar
+
+Her sohbette geçerli olmasını istediğiniz şeyi Copilot'a söyleyin: "Aklında tut, ekranlarımız `OrderForm` dosyasındaki kalıba uyar." Copilot bunu bir satır olarak kaydeder ve bu klasördeki her yeni sohbet onu bilerek başlar. "Ekranlarla ilgili notu unut" derseniz siler.
+
+Notlar proje klasörünüzdeki `.ulak/notes.md` dosyasındadır; her satır bir not, en fazla 30 tane. Dosyayı kendiniz de açıp değiştirebilirsiniz. Git bu klasörü dışarıda bıraktığı için ekibinize gitmez; herkesin bilmesi gerekenlerin yeri `AGENTS.md` dosyasıdır. Notlar Copilot'a yeni sohbetin ilk metniyle gider. Parolaya benzeyen bir şey kaydedilmez.
 
 ### Sohbete nasıl devam ederim?
 

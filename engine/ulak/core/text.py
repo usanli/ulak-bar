@@ -21,7 +21,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ulak.core import prompts
+from ulak.core import notes, prompts
 from ulak.core.config import Config
 from ulak.core.context.dense import dense_map
 from ulak.core.context.ledger import Ledger
@@ -36,10 +36,10 @@ from ulak.core.redact.redactor import PLACEHOLDER_RE, Redactor
 from ulak.core.session import SessionState
 from ulak.core.textfile import MAX_WHOLE_READ_BYTES, TextFile, TextFileStore
 from ulak.core.types import (
-    CheckProject,
     WRITE_ACTIONS,
     Action,
     ActionResult,
+    CheckProject,
     EditFile,
     FindInFiles,
     Finish,
@@ -47,7 +47,9 @@ from ulak.core.types import (
     Mode,
     PolicyRefusal,
     ReadFile,
+    ReportProgress,
     RunCommand,
+    SaveNote,
     ToolSpec,
     UlakError,
 )
@@ -66,6 +68,10 @@ READ_RESERVE = 2_000
 CONTENTS_SHARE = 3
 # The beginning sent with such a list is at most this part of a message.
 BEGINNING_SHARE = 5
+# The notes for later chats take at most this part of the first text.
+NOTES_SHARE = 6
+# The beginning of a note that names it in a result.
+MAX_NOTE_SHOWN = 60
 # How many files a line about changed files names.
 MAX_NAMED = 12
 MAX_OUTLINE_ENTRIES = 300
@@ -147,7 +153,10 @@ def argument(action: Action) -> str:
         return action.path if action.depth is None else f"{action.path} {action.depth}"
     if isinstance(action, RunCommand):
         return " ".join(action.command.split())
-    return "" if isinstance(action, (Finish, CheckProject)) else action.path
+    if isinstance(action, SaveNote):
+        text = action.text if len(action.text) <= MAX_NOTE_SHOWN else action.text[:MAX_NOTE_SHOWN] + "..."
+        return f"forget {text}" if action.forget else text
+    return "" if isinstance(action, (Finish, CheckProject, ReportProgress)) else action.path
 
 
 class TextBuilder:
@@ -212,6 +221,9 @@ class TextBuilder:
         instructions = self._instructions(text)
         if instructions:
             text.sections.append(instructions)
+        kept = self._notes(text)
+        if kept:
+            text.sections.append(kept)
         earlier = self._earlier(text, state, changed)
         last = f"{MESSAGE_HEADING}\n{message}"
         room = self.max_chars - text.size - sum(len(s) + 2 for s in earlier) - len(last) - 200
@@ -400,6 +412,21 @@ class TextBuilder:
                 head = f"{head[:-1]}; this is the beginning, READ the file for the rest:"
             return f"{head}\n\n{body}"
         return ""
+
+    def _notes(self, text: Text) -> str:
+        """The notes earlier chats kept (NOTE), the latest of them when all are too long."""
+        room = self.max_chars // NOTES_SHARE
+        lines: list[str] = []
+        for note in reversed(notes.read(self.root)[-notes.MAX_NOTES :]):
+            line = "- " + escape_content(self._note(text, note, "/<the notes>"))
+            line = line[: notes.MAX_NOTE_CHARS + 50]
+            room -= len(line) + 1
+            if room < 0:
+                break
+            lines.insert(0, line)
+        if not lines:
+            return ""
+        return "## Notes\nWhat you noted for later in earlier chats:\n" + "\n".join(lines)
 
     def _earlier(self, text: Text, state: SessionState, changed: Sequence[str]) -> list[str]:
         """What a new chat has to know about the ones before it in this session."""
