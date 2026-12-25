@@ -43,7 +43,7 @@ curl -fsSL https://raw.githubusercontent.com/usanli/ulak-bar/main/install.sh | s
 
 The [script](install.sh) downloads the latest release, checks its SHA-256, installs it into `/Applications` (or `~/Applications` without admin rights) and opens it. To read it first: `curl -fsSLO https://raw.githubusercontent.com/usanli/ulak-bar/main/install.sh`, then `sh install.sh`.
 
-**To update**, click **Update** in the panel. When a new version is out, a line there says so. It is downloaded, its SHA-256 is checked, and the app opens again where you were. Nothing is installed without that click. Running the same command again updates too.
+**To update**, click **Update** in the panel. When a new version is out, a line there says so. It is downloaded, its SHA-256 is checked, and the app opens again where you were. Nothing is installed without that click. Running the same command again updates too; versions up to 0.4.0 have no such button and need it once.
 
 ### Homebrew
 
@@ -293,6 +293,7 @@ To try a change on your Mac:
 git clone https://github.com/usanli/ulak-bar.git && cd ulak-bar
 ./build.sh && open "build/Ulak Bar.app"
 ./app/test.sh
+(cd engine && python3.13 -m unittest discover -s tests -t .)
 ```
 
 - `app/` is the menu bar app, in Swift.

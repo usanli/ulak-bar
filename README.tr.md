@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/usanli/ulak-bar/main/install.sh | s
 
 [Betik](install.sh) son sürümü indirir, SHA-256 değerini kontrol eder, `/Applications` klasörüne (yönetici yetkiniz yoksa `~/Applications` klasörüne) kurar ve açar. Önce okumak isterseniz: `curl -fsSLO https://raw.githubusercontent.com/usanli/ulak-bar/main/install.sh`, ardından `sh install.sh`.
 
-**Güncellemek için** paneldeki **Güncelle** düğmesine tıklayın. Yeni bir sürüm çıktığında panelde bir satır görünür. Sürüm indirilir, SHA-256 değeri kontrol edilir ve uygulama kaldığınız yerden yeniden açılır. Siz tıklamadan hiçbir şey kurulmaz. Aynı komutu tekrar çalıştırmak da günceller.
+**Güncellemek için** paneldeki **Güncelle** düğmesine tıklayın. Yeni bir sürüm çıktığında panelde bir satır görünür. Sürüm indirilir, SHA-256 değeri kontrol edilir ve uygulama kaldığınız yerden yeniden açılır. Siz tıklamadan hiçbir şey kurulmaz. Aynı komutu tekrar çalıştırmak da günceller; 0.4.0 ve öncesinde bu düğme olmadığı için bir kez böyle güncellemeniz gerekir.
 
 ### Homebrew
 
@@ -291,6 +291,7 @@ Bir değişikliği Mac'inizde denemek için:
 git clone https://github.com/usanli/ulak-bar.git && cd ulak-bar
 ./build.sh && open "build/Ulak Bar.app"
 ./app/test.sh
+(cd engine && python3.13 -m unittest discover -s tests -t .)
 ```
 
 - `app/`: menü çubuğu uygulaması, Swift ile yazılmıştır.
