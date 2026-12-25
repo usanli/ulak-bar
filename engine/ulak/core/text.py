@@ -25,15 +25,18 @@ from ulak.core import prompts
 from ulak.core.config import Config
 from ulak.core.context.dense import dense_map
 from ulak.core.context.ledger import Ledger
-from ulak.core.context.outlines import language_of, outline
+from ulak.core.context.outlines import language_of
+from ulak.core.context.parts import Part, is_code, parts
 from ulak.core.context.repo_map import MapEntry, RepoMap, clean
+from ulak.core.documents import is_document
 from ulak.core.edit.matcher import escape_at_line
 from ulak.core.gitinfo import GitInfo
 from ulak.core.project import test_commands
 from ulak.core.redact.redactor import PLACEHOLDER_RE, Redactor
 from ulak.core.session import SessionState
-from ulak.core.textfile import MAX_WHOLE_READ_BYTES, TextFileStore
+from ulak.core.textfile import MAX_WHOLE_READ_BYTES, TextFile, TextFileStore
 from ulak.core.types import (
+    CheckProject,
     WRITE_ACTIONS,
     Action,
     ActionResult,
@@ -57,11 +60,15 @@ MAX_MAP_CHARS = 30_000
 # Project instructions (AGENTS.md) in the first text; the rest is one READ away.
 MAX_INSTRUCTIONS_CHARS = 12_000
 INSTRUCTIONS_FALLBACKS = (".github/copilot-instructions.md",)
-# Files stop being added once a text is this many messages long.
-MAX_READ_MESSAGES = 3
+# Characters of a message that READs leave free for what comes after them.
+READ_RESERVE = 2_000
+# The list of what a long file holds takes at most this part of the room.
+CONTENTS_SHARE = 3
+# The beginning sent with such a list is at most this part of a message.
+BEGINNING_SHARE = 5
 # How many files a line about changed files names.
 MAX_NAMED = 12
-MAX_OUTLINE_ENTRIES = 200
+MAX_OUTLINE_ENTRIES = 300
 # After a failed command: this many places of project files named in its
 # output, with this many lines around each.
 MAX_ERROR_PLACES = 3
@@ -131,6 +138,8 @@ def argument(action: Action) -> str:
     """What a command names after its verb."""
     if isinstance(action, ReadFile):
         lines = action.line_range
+        if action.part:
+            return f"{action.path} {action.part}"
         return action.path if lines is None else f"{action.path} {lines[0]}-{lines[1]}"
     if isinstance(action, FindInFiles):
         return f"{action.scope} {action.pattern}"
@@ -138,7 +147,7 @@ def argument(action: Action) -> str:
         return action.path if action.depth is None else f"{action.path} {action.depth}"
     if isinstance(action, RunCommand):
         return " ".join(action.command.split())
-    return "" if isinstance(action, Finish) else action.path
+    return "" if isinstance(action, (Finish, CheckProject)) else action.path
 
 
 class TextBuilder:
@@ -232,26 +241,28 @@ class TextBuilder:
         title = f"# ulak {turn_id}"
         if changed_mode:
             title += f" (session {state.session_id}, mode {mode})"
-        text.sections = self._results(text, state.pending_results, mode)
-        text.sections.extend(escape_content(self._redact(problem)) for problem in problems)
-        changed = self._changed_since_seen(text)
-        if changed:
-            text.sections.append(changed)
         broken = bool(problems) or any(
             isinstance(r.action, WRITE_ACTIONS) and r.status == "refused"
             for r in state.pending_results
         )
+        end = [escape_content(self._redact(problem)) for problem in problems]
         if changed_mode:
-            text.sections.append(self._mode(mode))
+            end.append(self._mode(mode))
         if changed_mode or broken or state.chat_turns % RULES_EVERY == 0:
-            text.sections.append(f"## Commands\n{self._rules(mode, turn_id)}")
+            end.append(f"## Commands\n{self._rules(mode, turn_id)}")
         else:
             name = "short_change" if self._changes(mode) else "short_look"
-            text.sections.append(
-                prompts.render(name, turn_id=turn_id, reply_chars=f"{self.reply_chars:,}")
-            )
+            end.append(prompts.render(name, turn_id=turn_id, reply_chars=f"{self.reply_chars:,}"))
         if message is not None:
-            text.sections.append(f"{MESSAGE_HEADING}\n{message}")
+            end.append(f"{MESSAGE_HEADING}\n{message}")
+        # What is read has to fit into this one message, together with its end.
+        reserve = min(READ_RESERVE, self.max_chars // 5) + sum(len(s) + 2 for s in end)
+        room = max(self.max_chars - reserve, self.max_chars // 3)
+        text.sections = self._results(text, state.pending_results, mode, room)
+        changed = self._changed_since_seen(text)
+        if changed:
+            text.sections.append(changed)
+        text.sections.extend(end)
         text.sections[0] = f"{title}\n\n{text.sections[0]}"
         return text
 
@@ -268,7 +279,7 @@ class TextBuilder:
 
     def results_text(self, results: Sequence[ActionResult], mode: Mode) -> str:
         """The results as a text holds them, for the log."""
-        return "\n\n".join(self._results(Text(), results, mode))
+        return "\n\n".join(self._results(Text(), results, mode, self.max_chars))
 
     # Rules
 
@@ -302,17 +313,17 @@ class TextBuilder:
             return text
         checks = self.config.checks
         if checks:
-            named = ", ".join(f"`{' '.join(check.cmd.split())}`" for check in checks)
+            named = _ticked([check.cmd for check in checks])
             text += (
                 f" After a reply that changes files ulak runs {self._redact(named)} by itself "
-                "and I paste the outcome, so do not RUN that too."
+                "and I paste the outcome, so leave out RUN and CHECK for that."
             )
             return text
         tests = test_commands(self.root)
         if tests:
             text += (
-                f" The project's tests seem to run with `{tests[0]}`: ask me once whether to run "
-                "them after each change, and then do as I say."
+                f" CHECK runs the project's tests ({self._redact(_ticked(tests))}): put it after your "
+                "changes, before DONE."
             )
         return text
 
@@ -341,7 +352,7 @@ class TextBuilder:
         lines.append(f"- Commands run in the project folder with {shell}")
         tests = test_commands(self.root)
         if tests:
-            lines.append("- Tests, as far as ulak can tell: " + ", ".join(f"`{t}`" for t in tests))
+            lines.append("- Tests, as far as ulak can tell: " + _ticked(tests))
         folders = sorted(
             {
                 entry.path[: match.end() - 1]
@@ -399,7 +410,7 @@ class TextBuilder:
             named = _named(changed, "file")
             lines.append(self._safe(text, f"Changed there: {named}.", "the file list"))
         sections = ["\n".join(lines)]
-        results = self._results(text, state.pending_results, state.mode)
+        results = self._results(text, state.pending_results, state.mode, self.max_chars // 2)
         if results:
             sections[0] += "\nIts last commands, and what came of them:"
             sections.extend(results)
@@ -407,14 +418,16 @@ class TextBuilder:
 
     # Results
 
-    def _results(self, text: Text, results: Sequence[ActionResult], mode: Mode) -> list[str]:
+    def _results(
+        self, text: Text, results: Sequence[ActionResult], mode: Mode, room: int
+    ) -> list[str]:
         """One section per command; those without content share one."""
         sections: list[str] = []
         joined = False
         for result in results:
             if isinstance(result.action, Finish):
                 continue
-            section = self._result(text, result, mode, sum(len(s) for s in sections))
+            section = self._result(text, result, mode, room - sum(len(s) + 2 for s in sections))
             alone = "\n" in section
             if joined and not alone:
                 sections[-1] += f"\n{section}"
@@ -423,15 +436,13 @@ class TextBuilder:
             joined = not alone
         return sections
 
-    def _result(self, text: Text, result: ActionResult, mode: Mode, used: int) -> str:
+    def _result(self, text: Text, result: ActionResult, mode: Mode, room: int) -> str:
         action = result.action
         spec = next((s for s in self.registry.all() if s.action_type is type(action)), None)
         verb = spec.verb if spec is not None else type(action).__name__.upper()
         head = f"{verb} {argument(action)}".rstrip()
         if isinstance(action, ReadFile) and result.status == "ok":
-            if used > MAX_READ_MESSAGES * self.max_chars:
-                return f"{head}: not sent, this text is long enough already; READ it again"
-            return f"{head}: {self._file(text, action, result.detail)}"
+            return f"{head}: {self._file(text, action, result.detail, room - len(head))}"
         summary = " ".join(result.summary.split())
         detail = result.detail.strip("\n")
         if result.status == "applied":
@@ -457,59 +468,119 @@ class TextBuilder:
         # The matcher has escaped the file lines in what it says about an EDIT.
         body = detail if isinstance(action, EditFile) else escape_content(detail)
         section = f"{line}\n{fenced(body)}"
-        if isinstance(action, RunCommand) and result.exit_code not in (None, 0):
+        if isinstance(action, (RunCommand, CheckProject)) and result.exit_code not in (None, 0):
             section += self._error_places(text, result.detail)
         return section
 
-    def _file(self, text: Text, action: ReadFile, note: str) -> str:
+    def _file(self, text: Text, action: ReadFile, note: str, room: int) -> str:
         """The rest of a READ's line, and the file or the lines asked for."""
         try:
-            found = self._read(text, action)
+            found = self._read(text, action, room)
         except FileNotFoundError:
             return "it is gone now"
         except (UlakError, OSError, ValueError) as error:
             return f"cannot be read: {self._redact(str(error))}"
         return f"{found}\n{self._redact(note)}" if note else found
 
-    def _read(self, text: Text, action: ReadFile) -> str:
+    def _read(self, text: Text, action: ReadFile, room: int) -> str:
+        """What a READ brings, in at most about `room` characters.
+
+        What does not fit is not cut off silently: the text says which lines
+        it holds, what the file consists of, and the command that goes on.
+        """
         resolved = self.files.policy.resolve(action.path)
         path = resolved.rel
         whole = action.line_range is None
-        if whole and resolved.abs.stat().st_size > max(
+        document = is_document(path)
+        if whole and not document and resolved.abs.stat().st_size > max(
             4 * self.files.max_chars + 4, MAX_WHOLE_READ_BYTES
         ):
             return "far too long to send; READ the lines you need, or FIND in it"
-        file = self.files.read(path)
+        file = self.files.read_shown(path)
         if file.kind in ("binary", "unsupported"):
             return f"not a text file ({file.kind})"
         path, lines, total = file.path, file.lines, len(file.lines)
-        count = f"{total:,} line{'' if total == 1 else 's'}"
-        info = language_of(path, lines[0] if lines else "") or ""
-        if action.line_range is not None:
-            start, end = action.line_range
-            if start > total:
-                return f"it has only {count} now"
-            body, start, end = self._range(text, lines, start, min(end, total), path)
-            self._saw(text, path, file.sha256, (start, end))
-            return f"lines {start} to {end} of {total:,}\n{fenced(escape_content(body), info)}"
-        if path in text.files and text.files[path][1] is None:
+        count = f"{total:,} line{'' if total == 1 else 's'}{' of Markdown' if document else ''}"
+        info = "" if document else language_of(path, lines[0] if lines else "") or ""
+        if whole and path in text.files and text.files[path][1] is None:
             return "see above"
-        if file.kind == "too_large":
-            entries = list(outline(path, lines))
-            left = len(entries) - MAX_OUTLINE_ENTRIES
-            if left > 0:
-                entries[MAX_OUTLINE_ENTRIES:] = [f"(... and {left} more)"]
-            self._saw(text, path, file.sha256, OUTLINE_PARTIAL)
-            body = escape_content(self._note(text, "\n".join(entries), path))
-            return (
-                f"{count}, too long to send whole; READ the lines you need. It defines:"
-                f"\n{fenced(body)}"
-            )
-        self._saw(text, path, file.sha256, None)
         if total == 0:
-            return "empty file"
-        body = escape_content(self._note(text, "\n".join(lines), path))
-        return f"{count}\n{fenced(body, info)}"
+            self._saw(text, path, file.sha256, None)
+            return "there is no text in it; scans and pictures are not read" if document else "empty file"
+        start, end = action.line_range or (1, total)
+        if start > total:
+            return f"it has only {count} now"
+        end = min(end, total)
+        size = sum(len(line) + 1 for line in lines[start - 1 : end])
+        fits = size + 200 <= room and not (whole and file.kind == "too_large")
+        if fits and whole:
+            self._saw(text, path, file.sha256, None)
+            body = escape_content(self._note(text, "\n".join(lines), path))
+            return f"{count}\n{fenced(body, info)}"
+        if fits:
+            return self._lines(text, file, start, end, info)
+        alone = self.max_chars - min(READ_RESERVE, self.max_chars // 5) - 800
+        if text.files and size <= min(alone, self.files.max_chars):
+            return "not sent, there is no room left in this text; READ it again"
+        if room < min(3000, self.max_chars // 3):
+            return "not sent, there is no room left in this text; READ it again"
+        found = f"{count}, too long to send whole" if whole else f"{end - start + 1:,} lines"
+        if whole:
+            listed = self._contents(text, path, lines, room // CONTENTS_SHARE)
+            if listed:
+                found += f". It holds:\n{listed}"
+                # Who has the list picks a part; the beginning is only a taste then.
+                room = min(room - len(listed), max(self.max_chars // BEGINNING_SHARE, 3000))
+            if listed and is_code(path, lines):
+                self._saw(text, path, file.sha256, OUTLINE_PARTIAL)
+                return f"{found}\nREAD the parts you need, by name or by lines."
+        last, used = start - 1, 300
+        while last < end and used + len(lines[last]) + 1 <= room:
+            used += len(lines[last]) + 1
+            last += 1
+        if last < start:
+            body = escape_content(self._note(text, lines[start - 1], path)[: room - 300])
+            return f"line {start} alone is too long; its beginning:\n{fenced(body)}"
+        rest = f"`@@ READ {_quoted(path)} {last + 1}-{end}`"
+        by = "READ the part you need by its title" if whole and listed else "FIND what you need in it"
+        return (
+            f"{found}{'' if whole else ', too long for one text'}\n"
+            f"The beginning, {self._lines(text, file, start, last, info)}\n"
+            f"The rest did not fit. Go on with {rest}, or {by}."
+        )
+
+    def _lines(self, text: Text, file: TextFile, start: int, end: int, info: str) -> str:
+        body, start, end = self._range(text, file.lines, start, end, file.path)
+        self._saw(text, file.path, file.sha256, (start, end))
+        shown = f"lines {start} to {end} of {len(file.lines):,}"
+        return f"{shown}\n{fenced(escape_content(body), info)}"
+
+    def _contents(self, text: Text, path: str, lines: Sequence[str], room: int) -> str:
+        """What a long file holds, a line per part; only some of them when all are too many."""
+        every = parts(path, lines)
+        if len(every) < 2 and not is_code(path, lines):
+            return ""
+        shown = every
+        most = min(MAX_OUTLINE_ENTRIES, room // 30)
+        if len(every) > most > 0:
+            outer: list[Part] = []
+            for part in every:
+                if not outer or part.start > outer[-1].end:
+                    outer.append(part)
+            if len(outer) < 2:
+                outer = every
+            shown = outer[:: -(-len(outer) // most)]
+        out: list[str] = []
+        size = 0
+        for part in shown:
+            line = f"{part.start}-{part.end} {part.entry[:120]}"
+            size += len(line) + 1
+            if size > room:
+                break
+            out.append(line)
+        if len(out) < len(every) and out:
+            out.append(f"(and {len(every) - len(out)} more in between)")
+        return fenced(escape_content(self._note(text, "\n".join(out), path))) if out else ""
 
     def _saw(self, text: Text, path: str, sha: str, part: tuple[int, int] | None) -> None:
         if path not in text.files or text.files[path][1] is not None:
@@ -567,7 +638,7 @@ class TextBuilder:
         for rel, lines in places.items():
             action = ReadFile(path=rel, line_range=lines)
             try:
-                found = self._read(text, action)
+                found = self._read(text, action, self.max_chars)
             except (UlakError, OSError, ValueError):
                 continue
             if "\n" in found:
@@ -611,6 +682,14 @@ class TextBuilder:
 
     def _redact(self, content: str) -> str:
         return self.redactor.redact(content, "/<ulak>").text
+
+
+def _ticked(commands: Iterable[str]) -> str:
+    return ", ".join(f"`{' '.join(command.split())}`" for command in commands)
+
+
+def _quoted(path: str) -> str:
+    return f'"{path}"' if " " in path else path
 
 
 def _named(names: Iterable[str], noun: str, *, limit: int = MAX_NAMED, more: int = 0) -> str:

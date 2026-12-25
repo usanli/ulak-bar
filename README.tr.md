@@ -19,7 +19,8 @@
 - **Sohbet sohbet gibi kalır.** Copilot normal yazıyla konuşur; yalnızca bilgisayarınızda bir şey yapılacaksa tek bir komut bloğu ekler.
 - **Habersiz iş yok.** Her değişikliği yeşil ve kırmızıyla görür, bir tıkla geri alır, bir tıkla commit edersiniz.
 - **Karar sizin.** Her adımda soran moddan hiç sormayan **Deli Kuş**'a kadar beş mod var.
-- **Küçük ve açık.** Yaklaşık 1 MB'lık bir Mac uygulaması; kaynak kodunun tamamı burada.
+- **Belge de okur.** Word, Excel, PowerPoint, PDF ve Outlook dosyaları Copilot'a metin olarak gider. Okuyucu uygulamanın içindedir ve ağa bağlanmadan çalışır.
+- **Açık kaynak.** Kaynak kodunun tamamı burada olan bir Mac uygulaması. İndirme yaklaşık 32 MB'tır; neredeyse tamamı belge okuyucudur.
 
 ## Kurulum
 
@@ -100,7 +101,7 @@ Testler: `./app/test.sh`.
 
 ````
 @@ REPLY t1
-@@ RUN python -m pytest -q
+@@ CHECK
 @@ READ calc.py
 ````
 `````
@@ -115,7 +116,37 @@ Testler: `./app/test.sh`.
 
 `@@` ile başlayan satırlar Copilot'un bilgisayarınıza verdiği komutlardır; onları sizin yazmanız gerekmez.
 
-Uzun olan yalnızca ilk metindir: Copilot'a komutları anlatır ve klasörünüzün haritasını gösterir. Sonraki metinlerde Copilot'un istediği şeyden pek fazlası olmaz, böylece sohbet yavaş dolar. Projenizde test varsa Copilot, her değişiklikten sonra çalıştırıp çalıştırmayacağını size bir kez sorar.
+Uzun olan yalnızca ilk metindir: Copilot'a komutları anlatır ve klasörünüzün haritasını gösterir. Sonraki metinlerde Copilot'un istediği şeyden pek fazlası olmaz, böylece sohbet yavaş dolar. Projenizde test varsa Copilot, değişiklikten sonra tek bir kısa komutla çalıştırabilir.
+
+### Copilot neler isteyebilir?
+
+Bunları siz yazmazsınız; ne istediğinizi Copilot'a kendi cümlelerinizle söylemeniz yeter. Tablo, bununla neler yapabildiğini gösterir.
+
+| Komut | Ne yapar | Siz örneğin şöyle dersiniz |
+|---|---|---|
+| `READ` | Bir dosyayı, bazı satırlarını veya adıyla tek bir fonksiyonu, sınıfı ya da başlığı okur. | "`add` fonksiyonuna bak." |
+| Belgede `READ` | Word, Excel, PowerPoint, PDF gibi belgeleri metin olarak okur. | "analiz.docx'i oku, anlattığı ekranı yap." |
+| `FIND`, `TREE` | Dosyalarda arar veya bir klasörü listeler. | "Vergi nerede hesaplanıyor?" |
+| `EDIT`, `CREATE`, `REWRITE`, `DELETE` | Dosyayı değiştirir, oluşturur, baştan yazar veya siler. | "Forma tutar alanı ekle." |
+| `RUN` | Komut çalıştırır. | "Paketleri kur." |
+| `CHECK` | Projenin testlerini veya kontrollerini çalıştırır. Geçerse Copilot'a tek satır, geçmezse yalnızca hatalar ve gösterdikleri kod gider. | "Testlerin geçtiğinden emin ol." |
+| `UNDO` | Copilot'un son değişikliğini veya tek bir dosyadaki son değişikliği geri alır. | "Bu daha kötü oldu, geri al." |
+| `DONE` | İşin bittiğini bildirir. | |
+
+### Belgeler
+
+Belgeyi proje klasörüne koyun ve sohbette adını söyleyin: "analiz.docx'i oku." Copilot gerisini kendisi ister.
+
+| Tür | Dosyalar |
+|---|---|
+| Word | .docx, .docm, .dotx, .doc, .rtf, .odt |
+| Excel | .xlsx, .xlsm, .xltx, .xls |
+| PowerPoint | .pptx, .pptm, .ppsx |
+| Diğer | .pdf, .msg (Outlook), .epub, .zip |
+
+- **Uzun belgeler parça parça gider.** Copilot önce belgede ne olduğunun listesini (başlıklar, sayfalar veya Excel sayfaları) ve belgenin başını görür. Sonra gereken bölümü ister. Tek seferde okunan, sohbetinizin bir mesajına sığandan fazla olmaz. Uzun kod dosyalarında da böyledir.
+- **Bunun için Mac'inizden dışarı hiçbir şey çıkmaz.** Belgeyi, uygulamanın ağa bağlanamayan ve dosya yazamayan bir parçası okur. Copilot'un istediği bölüm, her dosyada olduğu gibi gizli bilgiler maskelenerek yapıştırdığınız metne eklenir.
+- **Belgeler yalnızca okunur.** Copilot onları değiştirmez. Taranmış sayfalar, resimler ve parola isteyen dosyalar okunamaz.
 
 ### Sohbete nasıl devam ederim?
 
@@ -140,6 +171,7 @@ Copilot dosya değiştirdiğinde panelde **3 dosya değişti +17 −2** gibi bir
 |---|---|
 | Ne değiştiğini görmek | Soldan bir dosya seçin. Yeşil satırlar yeni, kırmızılar silinmiş. Mavi nokta, son adımda değişen dosyaları gösterir. |
 | Geri almak | **Bu dosyayı geri al**, ya da üstteki **Geri al** ile son adımı veya hepsini. |
+| Sohbetten çıkmadan geri almak | Copilot'a "Son değişikliğini geri al" yazın. `UNDO` komutunu kullanır, sonucu bu pencerede de görürsünüz. |
 | Geri almaktan vazgeçmek | Geri aldıktan sonra çıkan şeritteki **Geri getir**. |
 | Commit etmek | Dosyaları işaretleyin, mesaja bakın ve **Commit et** düğmesine basın (<kbd>⌘</kbd><kbd>⏎</kbd>). Mesajı çoğunlukla Copilot hazır yazmış olur. |
 
@@ -183,7 +215,7 @@ Paneldeki dişli simgesi:
   | Sınır | Ne anlama gelir | Büyütün | Küçültün |
   |---|---|---|---|
   | **Bir komutun çıktısı** | Test veya derleme gibi bir komutun yazdıklarından en fazla bu kadarı Copilot'a gider. Uzunsa başı ve sonu kalır, ortası atlanır. Otomatik: girişin beşte biri. | Copilot hatayı göremiyorsa. | Metinler parçalara bölünüyorsa. |
-  | **Bir dosya** | Bundan uzun bir dosyanın yalnızca içindekiler listesi gider; Copilot gereken satırları ister. Otomatik: girişin dörtte üçü. | Büyük dosyalarda çok fazla tur oluyorsa; giriş uzunluğunu geçmeyin. | Sohbet çabuk doluyorsa. |
+  | **Bir dosya** | Bundan uzun bir dosyada Copilot'a içinde ne olduğunun listesi gider; gereken bölümleri kendisi ister. Otomatik: girişin dörtte üçü. | Büyük dosyalarda çok fazla tur oluyorsa; giriş uzunluğunu geçmeyin. | Sohbet çabuk doluyorsa. |
 
 - Bildirimler ve Mac açılınca başlatma.
 
@@ -217,7 +249,7 @@ Küçük bir pencere tam olarak ne yapılacağını gösterir. Panelden de cevap
 
 - **Yapıştırdığınız metin sohbete gider.** Metinlerde Copilot'un istediği dosya bölümleri bulunur. Kurumunuzun o kod için izin verdiği bir sohbet kullanın.
 - **Ulak Bar'ın kendisi sizinle veya dosyalarınızla ilgili hiçbir şey göndermez.** Hesap, telemetri ve sunucu yoktur. Uygulamanın iki parçası yalnızca `127.0.0.1` üzerinden konuşur. İzin verdiğiniz bir komut, terminalde olduğu gibi ağı kullanabilir.
-- **Yeni sürümü GitHub'a sorar.** Uygulama açılınca ve açık kaldığı sürece günde bir kez bu reponun son sürüm sayfasına bakar. GitHub bunu herhangi bir ziyaret gibi görür. Kapatmak için: `defaults write app.ulak.bar updates -bool false`.
+- **Yeni sürümü GitHub'a sorar.** Uygulama açılınca ve paneli açtığınızda, en fazla saatte bir, bu reponun son sürüm sayfasına bakar. GitHub bunu herhangi bir ziyaret gibi görür. Kapatmak için: `defaults write app.ulak.bar updates -bool false`.
 - **Panonuza karışmaz.** Kopyaladığınız metne yalnızca cevap beklenirken bakılır; cevap değilse kullanılmaz.
 - **Klasörün dışına yazamaz.** Copilot'un dosya değişiklikleri seçtiğiniz klasörle sınırlıdır. Çalıştırdığı komutlar için bu sınır yoktur; izinler bunun içindir.
 - **Dosyalarınızın önceki halleri Mac'inizde kalır.** Ulak Bar bunları geri alma için projenizin `.ulak` klasöründe tutar.
@@ -251,6 +283,8 @@ Küçük bir pencere tam olarak ne yapılacağını gösterir. Panelden de cevap
 | Yapıştırılacak metni kaybettiniz | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd> tuşlarına basın; tekrar kopyalanır. |
 | Geri alma bir dosyaya dokunmadı | O dosya Copilot'tan sonra da değişmiş; siz ya da biçimlendirici gibi bir komut değiştirmiştir. Pencerede dosyayı açıp **Bu dosyayı geri al**, sonra **Yine de geri al** deyin. |
 | **Güncelle** dedikten sonra "kurulamadı" | [Kurulum komutunu](#kurulum-komutu) yeniden çalıştırın. |
+| Belge için "cannot be read" yazıyor | Nedeni sonuçta yazar: parola, bozuk dosya veya desteklenmeyen bir tür. Belgeyi parolasız ya da .docx veya .pdf olarak yeniden kaydedin. |
+| Panelde güncelleme satırı çıkmıyor | Ulak Bar'dan çıkıp yeniden açın; açılışta yeni sürüme bakar. |
 | Sarı güvercin ve **!** | Tıklayın. Panel ne olduğunu söyler ve **Devam et** seçeneğini sunar. |
 
 ## Kaldırma
@@ -265,6 +299,7 @@ Homebrew ile kurduysanız: `brew uninstall --cask ulak-bar`.
 
 - Yapıştırma ve kopyalama sizdedir; Ulak Bar tarayıcınızda tıklama yapmaz.
 - Aynı anda tek klasör.
+- Belgeler okunur ama değiştirilmez; resimlerdeki ve taramalardaki yazı görülmez.
 - Geri alma, komutların yaptıklarını kapsamaz; pencereden yapılan bir commit git ile geri alınır.
 - Sohbete kendi yazdıklarınızı Ulak Bar görmez. Yeni sohbete taşırken yaptığı işleri aktarır, sizin mesajlarınızı aktarmaz.
 - Bir pano yöneticisi kullanıyorsanız yapıştırdığınız fark edilmeyebilir; güvercin turuncu kalır ama kopyalama yine çalışır.
@@ -295,7 +330,7 @@ git clone https://github.com/usanli/ulak-bar.git && cd ulak-bar
 ```
 
 - `app/`: menü çubuğu uygulaması, Swift ile yazılmıştır.
-- `engine/`: dosyaları okuyan ve komutları çalıştıran bölüm, ek paket gerektirmeyen Python.
+- `engine/`: dosyaları okuyan ve komutları çalıştıran bölüm, ek paket gerektirmeyen Python. İçindeki `documents/` klasörü belgeleri okur; kullandığı paketler orada yazılıdır.
 - Uygulamadaki metinler kodda iki dilde yan yana durur. Yalnızca birini biliyorsanız onu yazın; diğeri sonra eklenir.
 
 ## Lisans

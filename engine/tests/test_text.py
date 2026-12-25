@@ -61,7 +61,8 @@ class FirstTextTests(MachineTestCase):
 
     def test_the_commands_of_each_mode(self) -> None:
         looking = ["READ", "FIND", "TREE"]
-        changing = [*looking, "RUN", "EDIT", "CREATE", "REWRITE", "DELETE", "DONE"]
+        changing = [*looking, "RUN", "EDIT", "CREATE", "REWRITE", "DELETE"]
+        changing += ["CHECK", "UNDO", "DONE"]
         modes: tuple[tuple[Mode, list[str]], ...] = (
             ("ask", looking), ("plan", looking), ("edit", changing), ("auto", changing),
         )  # fmt: skip
@@ -88,24 +89,27 @@ class FirstTextTests(MachineTestCase):
                 self.assertEqual(reply.problems, ())
                 self.assertEqual(len(reply.actions), actions)
 
-    def test_the_question_about_the_tests(self) -> None:
+    def test_how_the_tests_run(self) -> None:
         files = {**FILES, "pyproject.toml": "[project]\n", "tests/test_calc.py": "x = 1\n"}
         repo = self.repo(files=files)
         repo.start()
-        self.assertIn("`python -m pytest -q`: ask me once whether", section(repo.text(), "Mode"))
-        self.assertIn("`python -m pytest -q`", section(repo.text(), "Project"))
+        self.assertRegex(
+            section(repo.text(), "Mode"),
+            r"CHECK runs the project's tests \(`python3? -m pytest -q`\): put it after",
+        )
+        self.assertRegex(section(repo.text(), "Project"), "`python3? -m pytest -q`")
         self.assertIn("Test folders: tests", section(repo.text(), "Project"))
-        # With checks of its own ulak runs them, and there is nothing to ask.
+        # With checks of its own ulak runs them, and CHECK is not needed.
         self.setUp()
         repo = self.repo(files=files, checks=(check("t", "make  check"),))
         repo.start()
         self.assertIn("ulak runs `make check` by itself", section(repo.text(), "Mode"))
-        self.assertNotIn("ask me once", repo.text())
+        self.assertNotIn("CHECK runs", repo.text())
         # In a mode that changes nothing there is nothing to test.
         self.setUp()
         repo = self.repo(files=files, mode="plan")
         repo.start()
-        self.assertNotIn("ask me once", repo.text())
+        self.assertNotIn("CHECK runs", repo.text())
 
     def test_long_instructions_are_cut(self) -> None:
         repo = self.repo(files={"AGENTS.md": "0123456789\n" * 3000})
@@ -174,17 +178,20 @@ class LaterTextTests(MachineTestCase):
         self.assertNotIn("named in that output", repo.text())
 
     def test_a_file_that_is_too_long(self) -> None:
-        body = "".join(f"def f_{n}():\n    pass\n" for n in range(300))
+        body = "".join(f"def f_{n}():\n    pass\n" for n in range(900))
         config = default_config(**{"context.max_file_chars": 1000})
         repo = self.repo(files={"big.py": body}, config=config)
         machine = repo.start()
         give(machine, "@@ READ big.py\n")
         whole = repo.text()
-        self.assertIn("600 lines, too long to send whole", whole)
+        self.assertIn("1,800 lines, too long to send whole", whole)
         self.assertIn("f_0", whole)
-        self.assertIn("(... and 100 more)", whole)
+        self.assertIn("\n1-2 def f_0\n", whole)
+        self.assertRegex(whole, r"\(and \d+ more in between\)")
+        give(machine, "@@ READ big.py f_7\n")
+        self.assertIn("READ big.py f_7: lines 15 to 16 of 1,800", repo.text())
         give(machine, "@@ READ big.py 1-2\n")
-        self.assertIn("lines 1 to 2 of 600", repo.text())
+        self.assertIn("lines 1 to 2 of 1,800", repo.text())
 
     def test_a_range_never_cuts_a_secret(self) -> None:
         key = "\n".join(
@@ -195,11 +202,68 @@ class LaterTextTests(MachineTestCase):
         self.assertNotIn("QUJD", repo.text())
         self.assertIn("__REDACTED_", repo.text())
 
-    def test_reading_stops_at_a_few_messages(self) -> None:
-        files = {f"f{n}.txt": f"{n}\n" * 700 for n in range(12)}
-        repo = self.repo(files=files, config=sizes(default_config(), message=2000))
-        give(self.sent(repo), *(f"@@ READ {f}\n" for f in files))
-        self.assertIn("long enough already; READ it again", repo.text())
+    def test_what_is_read_fits_into_one_message(self) -> None:
+        files = {f"f{n}.txt": f"{n} word\n" * 500 for n in range(8)}
+        files["long.csv"] = "".join(f"{n};value\n" for n in range(5000))
+        repo = self.repo(files=files, config=sizes(default_config(), message=9000))
+        machine = repo.start()
+        give(machine, *(f"@@ READ {f}\n" for f in files))
+        self.assertLessEqual(len(repo.text()), 9000)
+        self.assertIn("READ f0.txt: 500 lines\n", repo.text())
+        self.assertIn("f7.txt: not sent, there is no room left in this text; READ it", repo.text())
+        # The command at the end of a cut file brings what follows, up to its last line.
+        give(machine, "@@ READ long.csv\n")
+        seen = 0
+        for _ in range(40):
+            whole = repo.text()
+            self.assertLessEqual(len(whole), 9000)
+            numbers = [int(n) for n in re.findall(r"^(\d+);value$", whole, re.M)]
+            self.assertEqual(numbers, list(range(seen, seen + len(numbers))))
+            seen += len(numbers)
+            more = re.search(r"Go on with `(@@ READ long\.csv \d+-\d+)`", whole)
+            if more is None:
+                break
+            give(machine, f"{more[1]}\n")
+        self.assertEqual(seen, 5000)
+
+    def test_a_single_line_longer_than_a_message(self) -> None:
+        repo = self.repo(
+            files={"min.js": "x" * 30_000}, config=sizes(default_config(), message=9000)
+        )
+        give(repo.start(), "@@ READ min.js\n")
+        self.assertIn("line 1 alone is too long; its beginning:", repo.text())
+        self.assertLessEqual(len(repo.text()), 9000)
+
+    def test_a_part_by_its_name(self) -> None:
+        code = "import os\n\n\n# Adds.\n@cache\ndef add(a):\n    return a\n\n\n"
+        code += "class Shop:\n    def add(self):\n        pass\n\n    def total(self):\n        return 1\n"
+        notes = "# One\nfirst\n## Payment screen\nsecond\n# Two\nthird\n"
+        repo = self.repo(files={"a.py": code, "notes.md": notes})
+        machine = repo.start()
+        give(
+            machine, "@@ READ a.py add\n@@ READ a.py Shop.total\n@@ READ notes.md payment\n"
+            '@@ READ a.py ad\n@@ READ notes.md "Payment screen"\n'
+        )  # fmt: skip
+        whole = repo.text()
+        self.assertIn("READ a.py add: lines 4 to 7 of 15", whole)
+        self.assertIn("The name is also at lines 11-12.", whole)
+        self.assertIn("READ a.py Shop.total: lines 14 to 15 of 15", whole)
+        self.assertIn("READ notes.md payment: lines 3 to 4 of 6", whole)
+        self.assertIn('READ notes.md "Payment screen": lines 3 to 4 of 6', whole)
+        self.assertIn("defines no 'ad'; close: add", whole)
+
+    def test_a_path_with_spaces_and_no_quotes(self) -> None:
+        files = {"docs/My plan 2024.md": "# \u0130\u00c7ER\u0130K\none\n# Two\ntwo\n"}
+        repo = self.repo(files=files)
+        machine = repo.start()
+        path = "docs/My plan 2024.md"
+        give(machine, f"@@ READ {path} 2-2\n@@ READ {path} i\u00e7erik\n@@ READ docs/My plan.md\n")
+        whole = repo.text()
+        self.assertIn(f"READ {path} 2-2: lines 2 to 2 of 4", whole)
+        self.assertIn(f"READ {path} i\u00e7erik: lines 1 to 2 of 4", whole)
+        self.assertIn("docs/My does not exist; put a path that has spaces in quotes", whole)
+        give(machine, f"@@ READ {path}\n")
+        self.assertIn(f"READ {path}: 4 lines", repo.text())
 
     @staticmethod
     def sent(repo: MachineRepo) -> StepMachine:

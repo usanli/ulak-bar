@@ -1,7 +1,40 @@
 # Notices
 
-Ulak Bar has no runtime dependencies besides Python's standard library.
-Some of its data is derived from other open source projects.
+Ulak Bar's engine needs nothing besides Python's standard library. The
+document reader next to it contains other open source projects, and some of
+the engine's data is derived from others.
+
+## Document reader
+
+`engine/documents/markitdown/` is a reduced and changed copy of Microsoft
+MarkItDown 0.1.10 (https://github.com/microsoft/markitdown), licence MIT,
+Copyright (c) Microsoft Corporation; its licence is in that folder, and what
+was changed is in `engine/documents/README.md`.
+
+The app also contains these packages, reduced to what
+reading needs, each with its licence in
+`Contents/Resources/documents/licenses`. `engine/documents/packages.txt`
+names the exact files they come from.
+
+| Package | Version | Licence |
+|---|---|---|
+| [beautifulsoup4](https://pypi.org/project/beautifulsoup4/) | 4.15.0 | MIT |
+| [charset-normalizer](https://pypi.org/project/charset-normalizer/) | 3.5.3 | MIT |
+| [cobble](https://pypi.org/project/cobble/) | 0.1.4 | BSD, by Michael Williamson; its package carries no licence text |
+| [defusedxml](https://pypi.org/project/defusedxml/) | 0.7.1 | PSF |
+| [et_xmlfile](https://pypi.org/project/et_xmlfile/) | 2.0.0 | MIT |
+| [lxml](https://pypi.org/project/lxml/) | 6.2.1 | BSD-3-Clause; contains libxml2 and libxslt, MIT |
+| [mammoth](https://pypi.org/project/mammoth/) | 1.13.1 | BSD-2-Clause |
+| [markdownify](https://pypi.org/project/markdownify/) | 1.2.4 | MIT |
+| [olefile](https://pypi.org/project/olefile/) | 0.47 | BSD |
+| [openpyxl](https://pypi.org/project/openpyxl/) | 3.1.5 | MIT |
+| [pdfminer.six](https://pypi.org/project/pdfminer.six/) | 20260107 | MIT |
+| [pdfplumber](https://pypi.org/project/pdfplumber/) | 0.11.11 | MIT |
+| [python-pptx](https://pypi.org/project/python-pptx/) | 1.0.2 | MIT |
+| [soupsieve](https://pypi.org/project/soupsieve/) | 4.1.6 | MIT |
+| [typing_extensions](https://pypi.org/project/typing_extensions/) | 4.16.0 | PSF-2.0 |
+| [xlrd](https://pypi.org/project/xlrd/) | 2.0.2 | BSD |
+| [XlsxWriter](https://pypi.org/project/XlsxWriter/) | 3.3.7 | BSD-2-Clause |
 
 ## Secret detection rules
 

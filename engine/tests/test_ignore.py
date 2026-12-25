@@ -94,7 +94,7 @@ class BuiltinTests(IgnoreTestCase):
         self.assertIn("node_modules/", BUILTIN_EXCLUDES)
         self.assertIn("*.ttf", BUILTIN_EXCLUDES)
         self.assertEqual(len(BUILTIN_EXCLUDES), len(set(BUILTIN_EXCLUDES)))
-        self.assertEqual(len(BUILTIN_EXCLUDES), 49)
+        self.assertEqual(len(BUILTIN_EXCLUDES), 47)
 
     def test_vcs_and_state_dirs_cannot_be_reincluded(self) -> None:
         files = {

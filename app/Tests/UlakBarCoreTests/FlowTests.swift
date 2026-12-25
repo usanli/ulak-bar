@@ -322,6 +322,13 @@ private func finished() -> Flow {
     #expect(flow.light == .pasteAndType)
 }
 
+@Test func theSameCommandsAnswerTheNextText() {
+    var flow = finished()
+    _ = flow.press()
+    let again = "````\n@@ REPLY t2\n@@ RUN make\n@@ DONE\n@@ END\n````"
+    #expect(flow.copied(again) == [.command("reply", ["text": again])])
+}
+
 @Test func doneDoesNotHideResults() {
     var flow = started()
     _ = flow.copied("@@ REPLY t1\n@@ RUN make\n@@ DONE\n@@ END")

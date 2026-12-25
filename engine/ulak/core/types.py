@@ -29,6 +29,7 @@ class ActionBase:
 class ReadFile(ActionBase):
     path: str = ""
     line_range: tuple[int, int] | None = None  # 1-based inclusive
+    part: str = ""  # a definition or heading; the handler finds its lines
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,16 @@ class DeleteFile(ActionBase):
 
 
 @dataclass(frozen=True)
+class CheckProject(ActionBase):
+    """Run the project's checks or tests."""
+
+
+@dataclass(frozen=True)
+class UndoChange(ActionBase):
+    path: str = ""  # "" = every file of the last change
+
+
+@dataclass(frozen=True)
 class Finish(ActionBase):
     summary: str = ""
 
@@ -91,6 +102,8 @@ Action: TypeAlias = (
     | CreateFile
     | RewriteFile
     | DeleteFile
+    | CheckProject
+    | UndoChange
     | Finish
 )
 

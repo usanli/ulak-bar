@@ -65,6 +65,7 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import Literal
 
+from ulak.core.documents import is_document
 from ulak.core.textfile import MAX_WHOLE_READ_BYTES
 from ulak.core.context.ignore import _is_link
 from ulak.core.policy import _glob_to_regex
@@ -251,12 +252,19 @@ class _Search:
         self.too_large = 0
         self.unreadable = 0
         self.withheld = 0
+        # A document takes seconds to read, so it is searched only when the scope names it.
+        self.documents = False
+        self.skipped = 0
         self.limit = max(4 * ctx.files.max_chars + 4, MAX_WHOLE_READ_BYTES)
         # The walk's lstat sizes of plain regular files: no stat of its own.
         self.sizes = sizes if sizes is not None else {}
 
     def run(self, paths: Sequence[str]) -> None:
+        self.documents = len(paths) == 1 and is_document(paths[0])
         for rel in paths:
+            if not self.documents and is_document(rel):
+                self.skipped += 1
+                continue
             self._file(rel)
             if self.more:
                 return
@@ -270,11 +278,11 @@ class _Search:
             size = self.sizes.get(rel)
             if size is None:
                 size = os.stat(long_path(ctx.root / rel)).st_size
-            if size > self.limit:
+            if size > self.limit and not self.documents:
                 if self._searchable(rel):
                     self.too_large += 1
                 return
-            text_file = ctx.files.read(rel)
+            text_file = ctx.files.read_shown(rel) if self.documents else ctx.files.read(rel)
         except PolicyRefusal:
             return
         except (OSError, UlakError):
@@ -456,6 +464,9 @@ def handle(action: Action, ctx: ToolContext) -> ActionResult:
         summary = BRACE_SCOPE_NOTE
     else:
         summary = "no matches"
+    if search.skipped and not search.hits:
+        files = _count(search.skipped, "document", "documents")
+        notes.append(f"{files} such as PDFs not searched; FIND in one by naming it as the scope")
     if search.too_large:
         files = _count(search.too_large, "file", "files")
         notes.append(f"{files} over {search.limit // (1024 * 1024)} MiB not searched")

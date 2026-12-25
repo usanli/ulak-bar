@@ -253,8 +253,10 @@ public struct Flow {
         let commands = ReplyText.commands(text)
         let turn = ReplyText.turn(of: text) ?? relay.turnId
         if let last {
-            // The same reply once more, for example the block and then all of it.
-            if commands == last.commands { return [] }
+            // The same reply once more, for example the block and then all of it. The same
+            // commands under the number of the open text are a new reply: test again, undo again.
+            let again = turn != last.turn && ReplyText.turn(of: text) == relay.turnId
+            if commands == last.commands, !again { return [] }
             if turn == last.turn { text = ReplyText.answering(relay.turnId, text) }
         }
         if turn != relay.turnId && turn != last?.turn {

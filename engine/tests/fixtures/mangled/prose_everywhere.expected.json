@@ -11,7 +11,7 @@
       ]
     },
     {"type": "ListTree", "path": "tests", "depth": 2},
-    {"type": "ReadFile", "path": "tests/test_config.py", "line_range": null}
+    {"type": "ReadFile", "path": "tests/test_config.py", "line_range": null, "part": ""}
   ],
   "problems": []
 }

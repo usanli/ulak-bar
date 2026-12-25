@@ -1,8 +1,9 @@
-"""READ: send a whole file or a line range in the next request.
+"""READ: send a file, a range of its lines or a named part of it in the next request.
 
-Grammar: `@@ READ <path>` or
-`@@ READ <path> <start>-<end>`, lines 1-based and inclusive. Native tool
-arguments are `path`, `start_line` and `end_line`.
+Grammar: `@@ READ <path>`, `@@ READ <path> <start>-<end>` with lines 1-based
+and inclusive, or `@@ READ <path> <name>` with the name of a definition
+(`add`, `Shop.total`) or the title of a heading, page or sheet. A document
+(core/documents.py) counts as the Markdown made from it.
 
 The handler checks that the file can be sent; the text builder puts the
 content of every `ok` READ into the next request. So the
@@ -16,10 +17,15 @@ paths for a policy rule or a missing file, as the detail.
 
 from __future__ import annotations
 
+import dataclasses
+import difflib
 import os
 import re
 import stat
+from collections.abc import Sequence
 
+from ulak.core.context.parts import named, parts
+from ulak.core.documents import DocumentError, is_document
 from ulak.core.textfile import MAX_WHOLE_READ_BYTES
 from ulak.core.textfile import TextFileError
 from ulak.core.types import (
@@ -35,6 +41,8 @@ from ulak.tools import take_token, text_int
 from ulak.tools.context import ToolContext, with_close_paths
 
 _RANGE = re.compile(r"([0-9]+)[ \t]*-[ \t]*([0-9]+)")
+# "Report 2024.docx" or "Report 2024.docx 1-20": the rest of a path that has spaces.
+_FILE_END = re.compile(r"\.\w{1,8}(?:\s+[0-9]+-[0-9]+)?$")
 
 
 def _line_range(start: int, end: int) -> tuple[int, int]:
@@ -46,17 +54,16 @@ def _line_range(start: int, end: int) -> tuple[int, int]:
 
 
 def parse_args(argument: str, body: str, hunks: tuple[Hunk, ...]) -> ReadFile:
-    path, rest, quoted = take_token(argument)
+    path, rest, _ = take_token(argument)
     if not path:
         raise ToolArgError("READ needs a path")
     if not rest:
         return ReadFile(path=path)
     match = _RANGE.fullmatch(rest)
     if match is None:
-        hint = "" if quoted else "; a path containing spaces must be quoted"
-        raise ToolArgError(
-            f"READ expects <path> [<start>-<end>], got extra text {rest[:60]!r}{hint}"
-        )
+        if rest[0].isdigit() and not _FILE_END.search(rest):
+            raise ToolArgError(f"READ expects <path> [<from>-<to> | <name>], got {rest[:60]!r}")
+        return ReadFile(path=path, part=rest)
     start, end = text_int("READ", match[1]), text_int("READ", match[2])
     return ReadFile(path=path, line_range=_line_range(start, end))
 
@@ -74,6 +81,8 @@ def _kind_text(kind: str) -> str:
 def handle(action: Action, ctx: ToolContext) -> ActionResult:
     if not isinstance(action, ReadFile):
         raise TypeError(f"READ cannot handle {type(action).__name__}")
+    if action.part:
+        action = _unquoted(action, ctx)
     shown = action.path.strip().replace("\\", "/")
     try:
         resolved = ctx.policies.path.resolve(action.path)
@@ -98,18 +107,27 @@ def handle(action: Action, ctx: ToolContext) -> ActionResult:
                 "not_a_file",
                 f"{rel} is not a regular file; ulak reads files only",
             )
-        if action.line_range is None and status.st_size > max(
+        document = is_document(rel)
+        whole = action.line_range is None and not action.part
+        if whole and not document and status.st_size > max(
             4 * ctx.files.max_chars + 4, MAX_WHOLE_READ_BYTES
         ):
             # Classified in chunks, never read whole, as the builder does.
             kind = ctx.files.classify(rel)
             count = None
         else:
-            text_file = ctx.files.read(rel)
+            text_file = ctx.files.read_shown(rel)
             kind = text_file.kind
             count = len(text_file.lines)
+            if action.part and kind in ("text", "too_large"):
+                return _named(action, ctx, rel, text_file.lines)
+    except DocumentError as error:
+        return ctx.result(action, "failed", "", f"{rel} cannot be read: {error}")
     except FileNotFoundError:
-        detail = with_close_paths(f"{rel} does not exist", rel, ctx.repository_files())
+        missing = f"{rel} does not exist"
+        if action.part:
+            missing += "; put a path that has spaces in quotes"
+        detail = with_close_paths(missing, rel, ctx.repository_files())
         return ctx.result(action, "refused", "missing", detail)
     except PolicyRefusal as refusal:
         return ctx.result(action, "refused", refusal.rule, str(refusal))
@@ -140,7 +158,7 @@ def handle(action: Action, ctx: ToolContext) -> ActionResult:
         size_text = "" if count is None else f"{_lines(count)}, "
         summary = (
             f"{size_text}too large to send whole ([context] max_file_chars is"
-            f" {ctx.files.max_chars}); its outline is sent, READ it in ranges"
+            f" {ctx.files.max_chars}); what it holds is sent, READ it in parts"
         )
     elif count == 0:
         summary = "empty file"
@@ -151,6 +169,47 @@ def handle(action: Action, ctx: ToolContext) -> ActionResult:
     if decision.ignored:
         summary += f"; ignored for context by rule {decision.rule}"
     return ctx.result(action, "ok", summary, resolved.warning or "")
+
+
+def _unquoted(action: ReadFile, ctx: ToolContext) -> ReadFile:
+    """`action` with the whole path when its spaces were written without quotes."""
+    words = action.part.split()
+    for count in range(len(words) + 1):
+        path = " ".join([action.path, *words[:count]])
+        try:
+            if not ctx.policies.path.resolve(path).abs.is_file():
+                continue
+        except (PolicyRefusal, OSError):
+            continue
+        rest = " ".join(words[count:])
+        match = _RANGE.fullmatch(rest)
+        if match is None:
+            return dataclasses.replace(action, path=path, part=rest)
+        start, end = int(match[1][:18]), int(match[2][:18])
+        if 1 <= start <= end:
+            return dataclasses.replace(action, path=path, part="", line_range=(start, end))
+    return action
+
+
+def _named(action: ReadFile, ctx: ToolContext, rel: str, lines: Sequence[str]) -> ActionResult:
+    """The lines of the part the command names; the rest goes on as a range."""
+    found = named(rel, lines, action.part)
+    if not found:
+        names = [part.name for part in parts(rel, lines)]
+        close = difflib.get_close_matches(action.part, names, n=5, cutoff=0.5)
+        detail = f"{rel} defines no {action.part!r}"
+        if close:
+            detail += f"; close: {', '.join(dict.fromkeys(close))}"
+        elif names:
+            detail += "; FIND it, or READ the file"
+        return ctx.result(action, "refused", "no_such_part", ctx.redact(detail))
+    # Of several, the one that is furthest out: a function rather than a method.
+    part = min(found, key=lambda p: (len(lines[p.end - 1]) - len(lines[p.end - 1].lstrip()), p.start))
+    others = ", ".join(f"{p.start}-{p.end}" for p in found if p is not part)
+    ranged = dataclasses.replace(action, line_range=(part.start, part.end))
+    note = f"The name is also at lines {others}." if others else ""
+    summary = f"lines {part.start} to {part.end} of {len(lines)}"
+    return ctx.result(ranged, "ok", summary, note)
 
 
 def _message(error: TextFileError) -> str:
@@ -166,8 +225,12 @@ SPEC = ToolSpec(
     kind="single_line",
     action_type=ReadFile,
     modes=frozenset({"ask", "plan", "edit", "auto"}),
-    usage="READ <path> [<from>-<to>]",
-    description="send a file, or only those lines of it",
+    usage="READ <path> [<from>-<to> | <name>]",
+    description=(
+        "send a file, only those lines of it, or only the function, class or heading of that "
+        "name. Word, Excel, PowerPoint, PDF, Outlook and EPUB files and ZIP archives come as "
+        "Markdown; they cannot be edited. Of a long file you get what it holds, then ask for parts"
+    ),
     parse_args=parse_args,
     handle=handle,
 )

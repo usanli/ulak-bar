@@ -9,7 +9,7 @@ def add_one(x):
 @@ CREATE tests/test_util.py
 from app.util import add_one
 @@ END
-@@ RUN python -m pytest -q
+@@ CHECK
 @@ DONE
 Rename helper to add_one and test it
 @@ END

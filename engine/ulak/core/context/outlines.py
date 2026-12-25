@@ -325,7 +325,12 @@ def _program_name(path: str) -> str:
 
 
 def outline(rel: str, lines: Sequence[str]) -> tuple[str, ...]:
-    """Return the definitions found in `lines`, one short entry per line.
+    """The definitions found in `lines`, as `located` gives them, without their lines."""
+    return tuple(entry for _, entry in located(rel, lines)[:MAX_ENTRIES])
+
+
+def located(rel: str, lines: Sequence[str]) -> tuple[tuple[int, str], ...]:
+    """Return the definitions found in `lines`: line number and one short entry each.
 
     The result is empty both for a language without an outline and for a
     file of a known language that defines nothing; callers that need to
@@ -339,26 +344,24 @@ def outline(rel: str, lines: Sequence[str]) -> tuple[str, ...]:
         entries = handler(lines)
     else:
         entries = _apply_rules(_RULES.get(language, ()), lines)
-    return tuple(_shorten(entry) for entry in entries)
+    return tuple((number, _shorten(entry)) for number, entry in entries)
 
 
-def _clean_lines(lines: Sequence[str]) -> list[str]:
+def _clean_lines(lines: Sequence[str]) -> list[tuple[int, str]]:
     cleaned = []
-    for raw in lines:
+    for number, raw in enumerate(lines, 1):
         line = raw.rstrip("\r\n")
         if len(line) <= MAX_LINE_CHARS:
-            cleaned.append(line)
+            cleaned.append((number, line))
     return cleaned
 
 
-def _apply_rules(rules: tuple[Rule, ...], lines: Sequence[str]) -> list[str]:
-    entries: list[str] = []
-    for line in _clean_lines(lines):
+def _apply_rules(rules: tuple[Rule, ...], lines: Sequence[str]) -> list[tuple[int, str]]:
+    entries: list[tuple[int, str]] = []
+    for number, line in _clean_lines(lines):
         entry = _match_rules(rules, line)
         if entry is not None:
-            entries.append(entry)
-            if len(entries) >= MAX_ENTRIES:
-                break
+            entries.append((number, entry))
     return entries
 
 
@@ -384,10 +387,10 @@ def _shorten(entry: str) -> str:
     return entry
 
 
-def _markdown(lines: Sequence[str]) -> list[str]:
-    entries: list[str] = []
+def _markdown(lines: Sequence[str]) -> list[tuple[int, str]]:
+    entries: list[tuple[int, str]] = []
     fence = ""
-    for line in _clean_lines(lines):
+    for number, line in _clean_lines(lines):
         opening = _MD_FENCE.match(line)
         if opening is not None:
             marker = opening.group(1)
@@ -403,46 +406,40 @@ def _markdown(lines: Sequence[str]) -> list[str]:
             continue
         text = _MD_CLOSING_HASHES.sub("", heading.group(2)).strip()
         if text:
-            entries.append(f"{heading.group(1)} {text}")
-            if len(entries) >= MAX_ENTRIES:
-                break
+            entries.append((number, f"{heading.group(1)} {text}"))
     return entries
 
 
-def _yaml(lines: Sequence[str]) -> list[str]:
-    entries: list[str] = []
-    for line in _clean_lines(lines):
+def _yaml(lines: Sequence[str]) -> list[tuple[int, str]]:
+    entries: list[tuple[int, str]] = []
+    for number, line in _clean_lines(lines):
         match = _YAML_KEY.match(line)
         if match is not None:
-            entries.append(match.group("name"))
-            if len(entries) >= MAX_ENTRIES:
-                break
+            entries.append((number, match.group("name")))
     return entries
 
 
-def _toml(lines: Sequence[str]) -> list[str]:
-    entries: list[str] = []
+def _toml(lines: Sequence[str]) -> list[tuple[int, str]]:
+    entries: list[tuple[int, str]] = []
     in_table = False
-    for line in _clean_lines(lines):
+    for number, line in _clean_lines(lines):
         array_table = _TOML_ARRAY_TABLE.match(line)
         if array_table is not None:
             in_table = True
-            entries.append(f"[[{array_table.group('name')}]]")
+            entries.append((number, f"[[{array_table.group('name')}]]"))
         else:
             table = _TOML_TABLE.match(line)
             if table is not None:
                 in_table = True
-                entries.append(f"[{table.group('name')}]")
+                entries.append((number, f"[{table.group('name')}]"))
             elif not in_table:
                 key = _TOML_KEY.match(line)
                 if key is not None:
-                    entries.append(key.group("name"))
-        if len(entries) >= MAX_ENTRIES:
-            break
+                    entries.append((number, key.group("name")))
     return entries
 
 
-_SPECIAL: dict[str, Callable[[Sequence[str]], list[str]]] = {
+_SPECIAL: dict[str, Callable[[Sequence[str]], list[tuple[int, str]]]] = {
     "markdown": _markdown,
     "yaml": _yaml,
     "toml": _toml,

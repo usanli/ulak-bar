@@ -7,6 +7,7 @@ confirmations are asked or answered, and the checks run after a write.
 
 from __future__ import annotations
 
+import copy
 import dataclasses
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from ulak.core.edit.applier import Applier, added_markup, and_list, markup_warni
 from ulak.core.edit.matcher import escape_at_line
 from ulak.core.gitinfo import GitInfo
 from ulak.core.policy import ALWAYS_ASKS
+from ulak.core.project import test_commands
 from ulak.core.redact.redactor import PLACEHOLDER_RE
 from ulak.core.step_core import MachineCore, _one_line, _refused_text
 from ulak.core.step_types import REFUSALS_TO_STOP, REFUSALS_TO_WARN, Applied, TickOutcome
@@ -25,12 +27,14 @@ from ulak.core.types import (
     WRITE_ACTIONS,
     Action,
     ActionResult,
+    CheckProject,
     CreateFile,
     EditFile,
     Hunk,
     ModelReply,
     ParseProblem,
     PolicyRefusal,
+    ReadFile,
     RewriteFile,
     RunCommand,
     UlakError,
@@ -48,6 +52,12 @@ if TYPE_CHECKING:
 MAX_REVERTS_SHOWN = 3
 MAX_REVERT_LINES = 8
 MAX_REVERT_LINE_CHARS = 200
+
+# The lines of a test run that CHECK sends, each with those around it.
+ERROR_FILTER = (
+    r"(?i)error|fail|exception|traceback|assert|panic|fatal|expected|received|not ok|undefined"
+    r"|warning: unused|^E  |^\s+at \S+ ?\(|^\s*File \"|[✕✗✘●×]|\.\w{1,5}:\d+"
+)
 
 _INTERNAL_FIELDS = ("block_index",)
 _PLACEHOLDER_MARK = "__REDACTED_"
@@ -119,6 +129,16 @@ def _has_write(reply: ModelReply) -> bool:
     if any(isinstance(action, WRITE_ACTIONS) for action in reply.actions):
         return True
     return any(problem.path is not None for problem in reply.problems)
+
+
+def _checked_last(results: Sequence[ActionResult]) -> bool:
+    """Whether a CHECK of the reply already ran after its changes."""
+    for result in reversed(results):
+        if isinstance(result.action, WRITE_ACTIONS):
+            return False
+        if isinstance(result.action, CheckProject):
+            return result.exit_code is not None
+    return False
 
 
 def _check_passed(result: ActionResult) -> bool:
@@ -219,14 +239,14 @@ class ApplyMixin(MachineCore):
                     self._apply_writes(writes, ctx, turn_id, problems)
                     writes_done = True
                 continue
-            entry.result = self._handle(entry.restored, ctx)
+            entry.result = self._handle(entry.restored, ctx, turn_id)
         results = [self._final_result(entry) for entry in entries]
         self._log_results(turn_id, results)
         wrote = any(
             isinstance(r.action, WRITE_ACTIONS) and r.status == "applied" for r in results
         )
         checks: list[ActionResult] = []
-        if wrote and mode in ("edit", "auto"):
+        if wrote and mode in ("edit", "auto") and not _checked_last(results):
             checks = self._run_checks(ctx, turn_id)
         return results, checks
 
@@ -246,6 +266,9 @@ class ApplyMixin(MachineCore):
             note = f"{entry.unknown} {noun} this session does not know left as written"
             summary = f"{summary}; {note}" if summary else note
         action = self._redacted_action(entry.original)
+        if isinstance(action, ReadFile) and isinstance(result.action, ReadFile):
+            # With the path and the lines the handler found.
+            action = self._redacted_action(result.action)
         return dataclasses.replace(result, action=action, summary=summary)
 
     def _redacted_action(self, action: Action) -> Action:
@@ -594,12 +617,14 @@ class ApplyMixin(MachineCore):
             self._newline = newline_for(ctx)
         return self._newline
 
-    def _handle(self, action: Action, ctx: ToolContext) -> ActionResult:
+    def _handle(self, action: Action, ctx: ToolContext, turn_id: str) -> ActionResult:
         spec = self._spec_for(action)
         if spec is None or spec.handle is None:  # the mode policy refuses these first
             return ActionResult(action=action, status="refused", summary="unknown_verb")
         if isinstance(action, RunCommand):
             ctx = dataclasses.replace(ctx, confirm=self._run_confirm(action.command))
+        elif isinstance(action, CheckProject):
+            ctx = dataclasses.replace(ctx, checks=lambda: self._checks_or_tests(ctx, turn_id))
         try:
             return spec.handle(action, ctx)
         except UlakError as error:
@@ -641,6 +666,21 @@ class ApplyMixin(MachineCore):
             return word == "y"
 
         return confirm
+
+    def _checks_or_tests(self, ctx: ToolContext, turn_id: str) -> list[ActionResult]:
+        """`[[checks]]`; without any, the test commands ulak finds, asked about like a RUN."""
+        if self.config.checks:
+            return self._run_checks(ctx, turn_id)
+        runner = copy.copy(ctx.runner)
+        runner.output_filter = runner.output_filter or ERROR_FILTER
+        ctx = dataclasses.replace(ctx, runner=runner)
+        results: list[ActionResult] = []
+        for command in test_commands(ctx.root):
+            results.append(self._handle(RunCommand(command=command), ctx, turn_id))
+            if results[-1].status != "ok" or results[-1].exit_code != 0:
+                break
+        self._log_commands(turn_id, results)
+        return results
 
     def _run_checks(self, ctx: ToolContext, turn_id: str) -> list[ActionResult]:
         """`[[checks]]` in order; stop at the first failure unless `run_all`."""
@@ -694,6 +734,18 @@ class ApplyMixin(MachineCore):
         return results
 
     def _log_results(self, turn_id: str, results: Sequence[ActionResult]) -> None:
+        self._log_commands(turn_id, results)
+        for result in results:
+            action = result.action
+            fields: dict[str, Any] = {
+                "block": action.block_index,
+                "verb": self._verb(action),
+                "status": result.status,
+                "summary": result.summary,
+            }
+            self.session.append_event("action_result", turn=turn_id, **fields)
+
+    def _log_commands(self, turn_id: str, results: Sequence[ActionResult]) -> None:
         for result in results:
             action = result.action
             if isinstance(action, RunCommand) and (
@@ -707,10 +759,3 @@ class ApplyMixin(MachineCore):
                     duration_s=result.duration_s,
                     output=result.detail_ref,
                 )
-            fields: dict[str, Any] = {
-                "block": action.block_index,
-                "verb": self._verb(action),
-                "status": result.status,
-                "summary": result.summary,
-            }
-            self.session.append_event("action_result", turn=turn_id, **fields)

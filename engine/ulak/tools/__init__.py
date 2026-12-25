@@ -27,9 +27,23 @@ class ToolRegistry:
     @classmethod
     def discover(cls) -> ToolRegistry:
         """The built-in commands."""
-        from ulak.tools import create, delete, done, edit, find, read, rewrite, run, tree
+        from ulak.tools import (
+            check,
+            create,
+            delete,
+            done,
+            edit,
+            find,
+            read,
+            rewrite,
+            run,
+            tree,
+            undo,
+        )
 
-        modules = (read, find, tree, run, edit, create, rewrite, delete, done)
+        modules = (
+            read, find, tree, run, edit, create, rewrite, delete, check, undo, done
+        )  # fmt: skip
         return cls([module.SPEC for module in modules])
 
     def all(self) -> tuple[ToolSpec, ...]:

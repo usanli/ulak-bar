@@ -83,6 +83,8 @@ class ToolContext:
     ledger: Ledger
     git: GitInfo | None
     confirm: Callable[[str], bool | None]  # None = non-interactive (cannot ask)
+    # Runs the project's checks, or its tests where it has none; set for CHECK.
+    checks: Callable[[], Sequence[ActionResult]] = tuple
 
     def for_turn(self, turn_id: str) -> ToolContext:
         """A copy whose runner writes its output files into `turns/<turn_id>/`.

@@ -43,6 +43,7 @@ _RULE_LEAD = re.compile(
     r"|Example of `?@@ [A-Z]+`?:).*"
     r"|\(Commands: READ, FIND, TREE.* Replies under [0-9,.]+ characters\.\)"
 )
+_BARE = frozenset({"@@ CHECK", "@@ UNDO"})
 _VERB_LINE = re.compile(r"@@ (?P<verb>[A-Z][A-Z_]*)(?: .*)?")
 
 
@@ -144,6 +145,10 @@ def request_copy(
         return RequestCopy(kind, None, None)
     if submission is None:
         return None
+    if has_reply_id and any(line in _BARE for line in lines):
+        # Commands without arguments read the same in a reply and in the example.
+        if all(line in _BARE or line.startswith(("@@ REPLY", "```")) for line in lines):
+            return None
     placed = {
         _comparable(line)
         for part in submission.parts[: max(submission.part_index, 1)]

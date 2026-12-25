@@ -41,6 +41,7 @@ from typing import Any
 
 from ulak.core.context.ignore import IgnoreRules, _is_link
 from ulak.core.context.outlines import language_of, outline
+from ulak.core.documents import is_document
 from ulak.core.session import ensure_ulak_dir, ulak_dir
 from ulak.core.textfile import TextFileError, TextFileStore
 from ulak.core.types import PolicyRefusal, UlakError
@@ -76,7 +77,7 @@ _BIDI = frozenset(
 class MapEntry:
     """One mapped file.
 
-    `status` is `text` or the word shown instead of an outline (`binary`,
+    `status` is `text` or the word shown instead of an outline (`document`, `binary`,
     `unsupported`, `too_large`, `generated`, `unreadable`). `lines` and
     `language` are None when the text was not decoded. `outline` is filled
     for `text` and for `too_large` files whose lines were read, so the
@@ -91,7 +92,7 @@ class MapEntry:
 
 
 # Statuses a cache entry may hold; `unreadable` is never cached.
-_CACHED_STATUS = frozenset({"text", "binary", "unsupported", "too_large", "generated"})
+_CACHED_STATUS = frozenset({"text", "document", "binary", "unsupported", "too_large", "generated"})
 
 
 @dataclass(frozen=True)
@@ -128,7 +129,7 @@ class _Cached:
             return None
         # binary and unsupported files have no line count, text and generated
         # files always have one, too_large files have one unless only classified.
-        opaque = status in ("binary", "unsupported")
+        opaque = status in ("document", "binary", "unsupported")
         if status != "too_large" and (lines is None) != opaque:
             return None
         if isinstance(size, bool) or isinstance(mtime_ns, bool):
@@ -397,7 +398,13 @@ class RepoMap:
             return MapEntry(rel, "unreadable", None, None, ())
         cache = self._load()
         cached = cache.get(rel)
-        if cached is None or cached.size != st.st_size or cached.mtime_ns != st.st_mtime_ns:
+        stale = cached is None or (cached.status == "document") != is_document(rel)
+        if (
+            cached is None
+            or stale
+            or cached.size != st.st_size
+            or cached.mtime_ns != st.st_mtime_ns
+        ):
             cached = self._describe(rel, st.st_size, st.st_mtime_ns)
             if cached is None:
                 return MapEntry(rel, "unreadable", None, None, ())
@@ -409,6 +416,8 @@ class RepoMap:
 
     def _describe(self, rel: str, size: int, mtime_ns: int) -> _Cached | None:
         """Read and classify one file; None when it cannot be read."""
+        if is_document(rel):
+            return _Cached(size, mtime_ns, "document", None, None, ())
         try:
             # Above this size the text cannot fit in max_chars characters
             # (four bytes per character at most, plus a BOM), so the file is

@@ -27,11 +27,13 @@ from ulak.core.step_types import (
 from ulak.core.text import escape_content
 from ulak.core.types import (
     WRITE_ACTIONS,
+    CheckProject,
     ActionResult,
     Finish,
     ParseProblem,
     PolicyRefusal,
     RunCommand,
+    UndoChange,
 )
 
 
@@ -189,7 +191,8 @@ class DecideMixin(MachineCore):
         if self._last_problems():
             return True
         for result in self.state.pending_results:
-            if not isinstance(result.action, (*WRITE_ACTIONS, RunCommand, Finish)):
+            quiet = (*WRITE_ACTIONS, RunCommand, CheckProject, UndoChange, Finish)
+            if not isinstance(result.action, quiet):
                 return True
             if result.status not in ("ok", "applied", "already_applied"):
                 return True

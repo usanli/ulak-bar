@@ -21,7 +21,8 @@
 - **The chat stays a chat.** Copilot talks in ordinary text and adds one command block only when something has to happen on your Mac.
 - **Nothing happens behind your back.** See every change in green and red, undo it with one click, commit it with another.
 - **You decide.** Five modes, from one that asks at every step to **Mad Bird**, which never asks.
-- **Small and open.** A native app of about 1 MB, with all of its source here.
+- **It reads documents too.** Word, Excel, PowerPoint, PDF and Outlook files reach Copilot as text. The reader is inside the app and works without a network.
+- **Open.** A native app with all of its source here. The download is about 32 MB, nearly all of it the document reader.
 
 ## Install
 
@@ -102,7 +103,7 @@ I'll run the tests first and look at the file they use.
 
 ````
 @@ REPLY t1
-@@ RUN python -m pytest -q
+@@ CHECK
 @@ READ calc.py
 ````
 `````
@@ -117,7 +118,37 @@ I'll run the tests first and look at the file they use.
 
 Lines that start with `@@` are Copilot's commands to your Mac. You never have to write them.
 
-The first text is the long one: it explains the commands to Copilot and shows it a map of your folder. After that, texts hold what Copilot asked for and little else, so the chat fills up slowly. If your project has tests, Copilot asks you once whether to run them after each change.
+The first text is the long one: it explains the commands to Copilot and shows it a map of your folder. After that, texts hold what Copilot asked for and little else, so the chat fills up slowly. If your project has tests, Copilot can run them after a change with one short command.
+
+### What Copilot can ask for
+
+You never write these yourself; you only tell Copilot in your own words what you want. The table shows what it can do with that.
+
+| Command | What it does | You say, for example |
+|---|---|---|
+| `READ` | Reads a file, some of its lines, or only one function, class or heading by its name. | "Look at the `add` function." |
+| `READ` on a document | Reads Word, Excel, PowerPoint, PDF and the like as text. | "Read analysis.docx and build the screen it describes." |
+| `FIND`, `TREE` | Searches files, or lists a folder. | "Where is the tax calculated?" |
+| `EDIT`, `CREATE`, `REWRITE`, `DELETE` | Changes, makes, rewrites or deletes a file. | "Add an amount field to the form." |
+| `RUN` | Runs a command. | "Install the packages." |
+| `CHECK` | Runs the project's tests or checks. If they pass, Copilot gets one line, otherwise only the errors and the code they point to. | "Make sure the tests pass." |
+| `UNDO` | Takes back Copilot's last change, or the last one of a single file. | "That was worse, undo it." |
+| `DONE` | Says that the work is finished. | |
+
+### Documents
+
+Put the document into the project folder and name it in the chat: "Read analysis.docx." Copilot asks for it by itself.
+
+| Kind | Files |
+|---|---|
+| Word | .docx, .docm, .dotx, .doc, .rtf, .odt |
+| Excel | .xlsx, .xlsm, .xltx, .xls |
+| PowerPoint | .pptx, .pptm, .ppsx |
+| Others | .pdf, .msg (Outlook), .epub, .zip |
+
+- **Long ones come in parts.** Copilot first gets a list of what the document holds, such as its headings, pages or sheets, and its beginning. Then it asks for the part it needs. What it reads at once never exceeds one message of your chat. The same goes for long code files.
+- **Nothing leaves your Mac for this.** The document is read by a part of the app that has no network and cannot write files. What Copilot asks for goes into the text you paste, with secrets masked, as with any file.
+- **Documents are only read.** Copilot does not change them. Scanned pages, pictures and files that ask for a password cannot be read.
 
 ### Going on with the chat
 
@@ -142,6 +173,7 @@ When Copilot has changed files, the panel shows a row such as **3 files changed 
 |---|---|
 | See what changed | Choose a file on the left. Green lines are new, red ones are gone. A blue dot marks the files of the last step. |
 | Undo | **Undo this file**, or **Undo** at the top for the last step or for everything. |
+| Undo without leaving the chat | Tell Copilot: "Undo your last change." It uses `UNDO`, and the window shows the result. |
 | Take the undo back | **Bring back**, in the bar that appears after an undo. |
 | Commit | Tick the files, look at the message and press **Commit** (<kbd>⌘</kbd><kbd>⏎</kbd>). Copilot has usually written the message for you. |
 
@@ -185,7 +217,7 @@ The gear in the panel:
   | Limit | What it means | Raise it | Lower it |
   |---|---|---|---|
   | **Output of one command** | At most this much of what a command such as a test or a build prints goes to Copilot. Of a longer output the start and the end stay and the middle is left out. Automatic: a fifth of the input. | When Copilot misses the error. | When texts are split into parts. |
-  | **One file** | Of a longer file only an outline is sent, and Copilot asks for the lines it needs. Automatic: three quarters of the input. | When large files take many rounds; keep it below the input length. | When the chat fills up quickly. |
+  | **One file** | Of a longer file Copilot gets a list of what is in it and asks for the parts it needs. Automatic: three quarters of the input. | When large files take many rounds; keep it below the input length. | When the chat fills up quickly. |
 
 - Notifications, and opening at login.
 
@@ -219,7 +251,7 @@ A small window shows exactly what is about to happen. You can answer in the menu
 
 - **What you paste goes to the chat.** The texts contain the parts of your files Copilot asks for. Use a chat your organization allows for that code.
 - **Ulak Bar itself sends nothing about you or your files.** It has no account, no telemetry and no server. Its two halves talk over `127.0.0.1` only. A command you allow can use the network, as in a terminal.
-- **It asks GitHub for new versions.** When the app starts, and once a day while it stays open, it looks at the page of this repository's latest release. GitHub sees that request as it sees any visit. To switch it off: `defaults write app.ulak.bar updates -bool false`.
+- **It asks GitHub for new versions.** When the app starts, and when you open the panel, at most once an hour, it looks at the page of this repository's latest release. GitHub sees that request as it sees any visit. To switch it off: `defaults write app.ulak.bar updates -bool false`.
 - **Your clipboard is left alone.** Copied text is looked at only while a reply is awaited, and used only if it is one.
 - **Files outside the folder are out of reach.** Copilot's file changes stay in the folder you chose. Commands have no such limit; that is what the permissions are for.
 - **Earlier versions of your files stay on your Mac.** For the undo, Ulak Bar keeps them in the folder `.ulak` of your project.
@@ -253,6 +285,8 @@ A small window shows exactly what is about to happen. You can answer in the menu
 | You lost the text to paste | Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd>; it is copied again. |
 | Undo left a file as it is | It changed after Copilot, by you or by a command such as a formatter. Open the file in the window and choose **Undo this file**, then **Undo anyway**. |
 | "could not be installed" after **Update** | Run the [install command](#install-script) again. |
+| A document "cannot be read" | The reason is in the result: a password, damage, or a kind that is not supported. Save it again without a password, or as .docx or .pdf. |
+| No update line in the panel | Quit Ulak Bar and open it again; it looks for a new version at the start. |
 | Yellow with **!** | Click it. The panel says what happened and offers **Go on**. |
 
 ## Uninstall
@@ -267,6 +301,7 @@ With Homebrew: `brew uninstall --cask ulak-bar`.
 
 - You paste and copy yourself; Ulak Bar does not click in your browser.
 - One folder at a time.
+- Documents are read, not changed, and text in pictures and scans is not seen.
 - Undo does not cover what commands did, and a commit made in the window is undone with git.
 - Ulak Bar does not see what you write in the chat. A move to a new chat takes along the work it did, not your messages.
 - With a clipboard manager, your paste may go unnoticed: the pigeon stays orange, and copying still works.
@@ -297,7 +332,7 @@ git clone https://github.com/usanli/ulak-bar.git && cd ulak-bar
 ```
 
 - `app/` is the menu bar app, in Swift.
-- `engine/` is the part that reads files and runs commands, in Python without other packages.
+- `engine/` is the part that reads files and runs commands, in Python without other packages; its `documents/` folder reads documents, with the packages listed there.
 - The words of the app are in both languages, side by side in the code. If you know only one, write that one; the other can be added later.
 
 ## License

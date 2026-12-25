@@ -50,6 +50,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Literal, TypeAlias
 
+from ulak.core.baseline import _key
 from ulak.core.session import Session
 from ulak.core.textfile import TextFileStore, _store_error
 from ulak.core.types import FileChange, UlakError
@@ -174,6 +175,16 @@ class UndoStore:
                     target[index] = earlier
                     break
         return [c for index, c in enumerate(changes) if on[index] and not c.undone]
+
+    def open_changes(self) -> list[Change]:
+        """The changes in effect that no commit made with ulak holds, oldest first."""
+        committed: dict[str, int] = {}
+        for event in self.session.events():
+            if event.get("type") == "committed":
+                seq = event.get("seq")
+                for path in event.get("paths") or ():
+                    committed[_key(str(path))] = seq if isinstance(seq, int) else 0
+        return [c for c in self.in_effect() if c.seq > committed.get(_key(c.path), 0)]
 
     def reverse(self, changes: Sequence[Change], *, force: bool) -> list[UndoOutcome]:
         """Reverse `changes` (from `in_effect`, oldest first) as one undo step, the latest first."""

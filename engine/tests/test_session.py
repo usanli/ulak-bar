@@ -18,6 +18,7 @@ from ulak.core.session import (
 )
 from ulak.core.types import (
     ActionResult,
+    CheckProject,
     CreateFile,
     DeleteFile,
     EditFile,
@@ -31,6 +32,7 @@ from ulak.core.types import (
     RewriteFile,
     RunCommand,
     Submission,
+    UndoChange,
     UlakError,
 )
 from ulak.platform import fileops
@@ -66,6 +68,9 @@ def _all_actions() -> list[Any]:
         CreateFile(path="n\u00fc.txt", content="\u015fey\n"),
         RewriteFile(path="r.txt", content=""),
         DeleteFile(path="old.txt"),
+        CheckProject(),
+        UndoChange(path="a.py"),
+        ReadFile(path="a.py", part="add"),
         Finish(summary="done"),
     ]
 

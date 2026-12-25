@@ -356,7 +356,7 @@ class ReadTests(ReaderTestCase):
         result = self.read("big.py", max_file_chars=50)
         self.assertEqual(result.status, "ok")
         self.assertIn("40 lines", result.summary)
-        self.assertIn("outline", result.summary)
+        self.assertIn("in parts", result.summary)
         ranged = self.read("big.py", (1, 5), max_file_chars=50)
         self.assertEqual(ranged.summary, "lines 1 to 5 of 40")
 

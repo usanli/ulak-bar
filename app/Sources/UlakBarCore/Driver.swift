@@ -139,9 +139,18 @@ public final class Driver {
             try await send(first, to: server)
             var after = 0
             var version = 0
+            var lost = 0
             while !Task.isCancelled {
-                let result = try await server.poll(after: after, version: version)
+                let result: PollResult
+                do { result = try await server.poll(after: after, version: version) } catch is URLError {
+                    // A Mac that slept cuts the connection; the engine is still there.
+                    lost += 1
+                    if Task.isCancelled || lost > 5 || !server.running { throw ServerError("ulak stopped") }
+                    try await Task.sleep(nanoseconds: 1_000_000_000)
+                    continue
+                }
                 if Task.isCancelled { return }
+                lost = 0
                 version = result.version
                 after = result.blocks.last?.seq ?? after
                 let effects = flow.receive(result.state, result.blocks)

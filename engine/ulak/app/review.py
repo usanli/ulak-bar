@@ -82,7 +82,7 @@ class Review:
                 self.last_commit = _seq(event)
                 for path in event.get("paths") or ():
                     self.committed[_key(str(path))] = _seq(event)
-        self.changes = [c for c in self.store.in_effect() if self._open(c.path, c.seq)]
+        self.changes = self.store.open_changes()
 
     def _open(self, path: str, seq: int) -> bool:
         return seq > self.committed.get(_key(path), 0)

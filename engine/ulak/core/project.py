@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -48,6 +49,8 @@ def test_commands(root: Path) -> list[str]:
                 present = False
             if not present:
                 continue
+            if command.startswith("python "):
+                command = _python(root) + command.removeprefix("python")
             if command == "npm test":
                 present = _has_npm_test(root / marker)
             elif command == "make test":
@@ -56,6 +59,15 @@ def test_commands(root: Path) -> list[str]:
                 found.append(command)
             break
     return found
+
+
+def _python(root: Path) -> str:
+    """The project's own Python, or the name this computer has for it."""
+    for folder in (".venv", "venv"):
+        for program in ("bin/python", "Scripts/python.exe"):
+            if (root / folder / program).exists():
+                return f"{folder}/{program}"
+    return "python" if shutil.which("python") or not shutil.which("python3") else "python3"
 
 
 def make_targets(path: Path) -> list[str]:

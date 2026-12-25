@@ -35,6 +35,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO, Literal, TypeAlias
 
+from ulak.core import documents
 from ulak.core.policy import PathPolicy
 from ulak.core.types import ConfigError, UlakError
 from ulak.platform import fileops
@@ -348,6 +349,22 @@ class TextFileStore:
         """
         resolved = self.policy.resolve(rel)
         return self._parse(resolved.rel, self._read_bytes(resolved.rel, resolved.abs))
+
+    def read_shown(self, rel: str) -> TextFile:
+        """`rel` as the model sees it: a document as Markdown, any other file as `read` does.
+
+        Never for editing: the lines of a document are not those of the file.
+        """
+        resolved = self.policy.resolve(rel)
+        if not documents.is_document(resolved.rel):
+            return self.read(rel)
+        raw = self._read_bytes(resolved.rel, resolved.abs)
+        digest = hashlib.sha256(raw).hexdigest()
+        lines = documents.read(resolved.abs, digest)
+        size = sum(len(line) + 1 for line in lines)
+        kind: TextKind = "too_large" if size > self.max_chars else "text"
+        ends = ("\n",) * len(lines)
+        return TextFile(resolved.rel, raw, "", False, "\n", lines, ends, kind, digest)
 
     def classify(self, rel: str) -> TextKind:
         """The kind of `rel`: text, binary, unsupported or too_large, as `read` gives it.

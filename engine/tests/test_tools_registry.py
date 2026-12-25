@@ -13,6 +13,8 @@ from typing import Any, ClassVar
 
 from tests.support.tempdir import TemporaryDirectory
 from ulak.core.types import (
+    CheckProject,
+    UndoChange,
     WRITE_ACTIONS,
     CreateFile,
     DeleteFile,
@@ -41,6 +43,8 @@ BUILTIN = {
     "CREATE": CreateFile,
     "REWRITE": RewriteFile,
     "DELETE": DeleteFile,
+    "CHECK": CheckProject,
+    "UNDO": UndoChange,
     "DONE": Finish,
 }
 
@@ -80,7 +84,7 @@ class RegistryTests(unittest.TestCase):
 
     def test_kinds(self) -> None:
         kinds = {s.verb: s.kind for s in registry().all()}
-        for verb in ("READ", "FIND", "TREE", "RUN", "DELETE"):
+        for verb in ("READ", "FIND", "TREE", "RUN", "DELETE", "CHECK", "UNDO"):
             self.assertEqual(kinds[verb], "single_line", verb)
         for verb in ("CREATE", "REWRITE", "DONE"):
             self.assertEqual(kinds[verb], "body", verb)
@@ -157,6 +161,7 @@ class ToolContextTests(unittest.TestCase):
                 "ledger",
                 "git",
                 "confirm",
+                "checks",
             ],
         )
 
@@ -195,7 +200,6 @@ class ReadArgsTests(unittest.TestCase):
             "a.py 0-5",
             "a.py 10",
             "a.py 10-",
-            "a.py a-b",
             "a.py 10:20",
             "a.py 10-20 extra",
             "a.py \u0661-\u0662",  # Arabic-Indic digits
@@ -208,10 +212,13 @@ class ReadArgsTests(unittest.TestCase):
             with self.subTest(argument=argument), self.assertRaises(ToolArgError):
                 parse("READ", argument)
 
-    def test_read_unquoted_path_with_spaces_raises(self) -> None:
-        with self.assertRaises(ToolArgError) as ctx:
-            parse("READ", "my file.py")
-        self.assertIn("quoted", str(ctx.exception))
+    def test_read_named_part(self) -> None:
+        # The second word is taken for a name; the handler, which finds no "my", asks for quotes.
+        self.assertEqual(parse("READ", "my file.py"), ReadFile(path="my", part="file.py"))
+        self.assertEqual(
+            parse("READ", '"my file.docx" "Payment screen"'),
+            ReadFile(path="my file.docx", part='"Payment screen"'),
+        )
 
     def test_read_unterminated_quote_raises(self) -> None:
         with self.assertRaises(ToolArgError):

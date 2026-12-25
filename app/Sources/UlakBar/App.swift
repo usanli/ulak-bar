@@ -162,16 +162,18 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDel
         Updates(page: defaults.string(forKey: "releases").flatMap(URL.init(string:)) ?? Updates.page)
     }
 
-    /// Ask GitHub at the start, and once a day while the app stays open. Without a network nothing is said.
+    /// Ask GitHub at the start and when the panel opens, at most once an hour. Without a network
+    /// nothing is said, and the next time asks again.
     private func lookForUpdate() {
         guard defaults.bool(forKey: "updates"), state.update == .none,
-            Date().timeIntervalSince(lookedForUpdate) > 24 * 60 * 60,
+            Date().timeIntervalSince(lookedForUpdate) > 60 * 60,
             let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         else { return }
         lookedForUpdate = Date()
         Task {
-            guard let found = try? await updates.newer(than: version) else { return }
-            state.update = .found(found)
+            do {
+                if let found = try await updates.newer(than: version) { state.update = .found(found) }
+            } catch { lookedForUpdate = .distantPast }
         }
     }
 

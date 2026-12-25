@@ -2,7 +2,8 @@
 # Builds "build/Ulak Bar.app" for Apple silicon and Intel Macs, and the two
 # files of a release: build/Ulak-Bar.zip and its SHA-256.
 # --release also writes the version and the checksum into Casks/ulak-bar.rb.
-# Needs the Command Line Tools (xcode-select --install) and Python 3.11 or newer.
+# Needs the Command Line Tools (xcode-select --install), Python 3.11 or newer and,
+# the first time, the network for the packages of the document reader.
 set -eu
 cd "$(dirname "$0")"
 
@@ -25,10 +26,15 @@ build
 rm -rf build
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$(build --show-bin-path)/UlakBar" "$app/Contents/MacOS/UlakBar"
+# Without the debug symbols, which name the folders of the computer it was built on.
+strip -S "$app/Contents/MacOS/UlakBar" 2>/dev/null
 cp app/Info.plist "$app/Contents/Info.plist"
 cp app/AppIcon.icns LICENSE NOTICE.md "$app/Contents/Resources/"
 "$python" engine/build.py "$app/Contents/Resources/ulak.pyz"
+"$python" engine/documents/build.py "$app/Contents/Resources/documents"
+find "$app/Contents/Resources/documents" -name '*.so' -print0 | xargs -0 codesign --force --sign -
 codesign --force --sign - "$app"
+codesign --verify --strict "$app"
 ditto -c -k --norsrc --keepParent "$app" build/Ulak-Bar.zip
 (cd build && shasum -a 256 Ulak-Bar.zip > Ulak-Bar.zip.sha256)
 if [ "${1:-}" = --release ]; then
