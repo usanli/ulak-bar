@@ -22,9 +22,10 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDel
     private var clicks: Any?
     private var closedAt = Date.distantPast
     private let defaults = UserDefaults.standard
+    private var lookedForUpdate = Date.distantPast
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        defaults.register(defaults: ["notifications": true])
+        defaults.register(defaults: ["notifications": true, "updates": true])
         item.button?.target = self
         item.button?.action = #selector(toggle)
         popover.behavior = .applicationDefined
@@ -52,6 +53,12 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDel
         }
         RunLoop.main.add(timer, forMode: .common)
         refresh()
+        lookForUpdate()
+        // An update closed the app in the middle of a chat.
+        if let folder = defaults.string(forKey: "reopen") {
+            defaults.removeObject(forKey: "reopen")
+            open(folder)
+        }
         // The first start shows where the app lives, once the icon has its place.
         if recent.isEmpty {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
@@ -95,6 +102,7 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDel
             self?.state.atLogin = SMAppService.mainApp.status == .enabled
         }
         state.showChanges = { [weak self] in self?.showChanges() }
+        state.installUpdate = { [weak self] in self?.installUpdate() }
         changes.driver = driver
         state.stop = { [weak self] in self?.driver.stop() }
         state.quit = { NSApp.terminate(nil) }
@@ -128,6 +136,7 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDel
         guard let button = item.button, Date().timeIntervalSince(closedAt) > 0.3 else { return }
         state.atLogin = SMAppService.mainApp.status == .enabled
         refresh()
+        lookForUpdate()
         Task { await changes.load() }
         popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
         // Typing a length needs the keyboard; a click elsewhere gives it back.
@@ -144,6 +153,47 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDel
         if case .waiting = sizes.measuring { return }
         state.page = .main
         sizes.close()
+    }
+
+    // Updates
+
+    /// Where releases are; `defaults write app.ulak.bar releases <address>` names another place.
+    private var updates: Updates {
+        Updates(page: defaults.string(forKey: "releases").flatMap(URL.init(string:)) ?? Updates.page)
+    }
+
+    /// Ask GitHub at the start, and once a day while the app stays open. Without a network nothing is said.
+    private func lookForUpdate() {
+        guard defaults.bool(forKey: "updates"), state.update == .none,
+            Date().timeIntervalSince(lookedForUpdate) > 24 * 60 * 60,
+            let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
+        else { return }
+        lookedForUpdate = Date()
+        Task {
+            guard let found = try? await updates.newer(than: version) else { return }
+            state.update = .found(found)
+        }
+    }
+
+    private func installUpdate() {
+        let version: String
+        switch state.update {
+        case .found(let found), .failed(let found, _): version = found
+        default: return
+        }
+        state.update = .installing(version)
+        let app = Bundle.main.bundleURL
+        Task {
+            do {
+                try await updates.install(version, over: app)
+                try Updates.reopen(app)
+                defaults.set(driver.folder, forKey: "reopen")
+                NSApp.terminate(nil)
+            } catch {
+                let why = (error as? ServerError)?.description ?? error.localizedDescription
+                state.update = .failed(version, why)
+            }
+        }
     }
 
     // The changes window

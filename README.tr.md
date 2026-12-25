@@ -41,7 +41,7 @@ curl -fsSL https://raw.githubusercontent.com/usanli/ulak-bar/main/install.sh | s
 
 [Betik](install.sh) son sürümü indirir, SHA-256 değerini kontrol eder, `/Applications` klasörüne (yönetici yetkiniz yoksa `~/Applications` klasörüne) kurar ve açar. Önce okumak isterseniz: `curl -fsSLO https://raw.githubusercontent.com/usanli/ulak-bar/main/install.sh`, ardından `sh install.sh`.
 
-**Güncellemek için** aynı komutu tekrar çalıştırın.
+**Güncellemek için** paneldeki **Güncelle** düğmesine tıklayın. Yeni bir sürüm çıktığında panelde bir satır görünür. Sürüm indirilir, SHA-256 değeri kontrol edilir ve uygulama kaldığınız yerden yeniden açılır. Siz tıklamadan hiçbir şey kurulmaz. Aynı komutu tekrar çalıştırmak da günceller.
 
 ### Homebrew
 
@@ -114,6 +114,8 @@ Testler: `./app/test.sh`.
 **Siz** aynı sohbete sonraki isteğinizi doğrudan yazarsınız: "Bir de çarpma ekle." Panele dönmeniz, yeni bir metin kopyalamanız gerekmez.
 
 `@@` ile başlayan satırlar Copilot'un bilgisayarınıza verdiği komutlardır; onları sizin yazmanız gerekmez.
+
+Uzun olan yalnızca ilk metindir: Copilot'a komutları anlatır ve klasörünüzün haritasını gösterir. Sonraki metinlerde Copilot'un istediği şeyden pek fazlası olmaz, böylece sohbet yavaş dolar. Projenizde test varsa Copilot, her değişiklikten sonra çalıştırıp çalıştırmayacağını size bir kez sorar.
 
 ### Sohbete nasıl devam ederim?
 
@@ -214,7 +216,8 @@ Küçük bir pencere tam olarak ne yapılacağını gösterir. Panelden de cevap
 ## Güvenlik ve gizlilik
 
 - **Yapıştırdığınız metin sohbete gider.** Metinlerde Copilot'un istediği dosya bölümleri bulunur. Kurumunuzun o kod için izin verdiği bir sohbet kullanın.
-- **Ulak Bar'ın kendisi hiçbir yere veri göndermez.** Hesap, telemetri ve sunucu yoktur. Uygulamanın iki parçası yalnızca `127.0.0.1` üzerinden konuşur. İzin verdiğiniz bir komut, terminalde olduğu gibi ağı kullanabilir.
+- **Ulak Bar'ın kendisi sizinle veya dosyalarınızla ilgili hiçbir şey göndermez.** Hesap, telemetri ve sunucu yoktur. Uygulamanın iki parçası yalnızca `127.0.0.1` üzerinden konuşur. İzin verdiğiniz bir komut, terminalde olduğu gibi ağı kullanabilir.
+- **Yeni sürümü GitHub'a sorar.** Uygulama açılınca ve açık kaldığı sürece günde bir kez bu reponun son sürüm sayfasına bakar. GitHub bunu herhangi bir ziyaret gibi görür. Kapatmak için: `defaults write app.ulak.bar updates -bool false`.
 - **Panonuza karışmaz.** Kopyaladığınız metne yalnızca cevap beklenirken bakılır; cevap değilse kullanılmaz.
 - **Klasörün dışına yazamaz.** Copilot'un dosya değişiklikleri seçtiğiniz klasörle sınırlıdır. Çalıştırdığı komutlar için bu sınır yoktur; izinler bunun içindir.
 - **Dosyalarınızın önceki halleri Mac'inizde kalır.** Ulak Bar bunları geri alma için projenizin `.ulak` klasöründe tutar.
@@ -224,7 +227,7 @@ Küçük bir pencere tam olarak ne yapılacağını gösterir. Panelden de cevap
 
 **Hangi Copilot ile çalışır?** Metin yapıştırabildiğiniz ve cevabı kopyalayabildiğiniz sohbetlerle. Uygulama tarayıcınıza dokunmaz, yalnızca panoyu kullanır.
 
-**Dosyalarımın tamamı Copilot'a mı gider?** Hayır. İlk metinde dosya listesi ve projenin talimat dosyası (varsa) bulunur. Sonrasında Copilot'un okumak istediği dosyalar ve komut çıktıları gider.
+**Dosyalarımın tamamı Copilot'a mı gider?** Hayır. İlk metinde bir harita bulunur: dosya adları, kod dosyalarında tanımlanan fonksiyon ve sınıf gibi adlar ve varsa projenin talimat dosyası. Sonrasında Copilot'un okumak istediği dosyalar ve komut çıktıları gider. Bir komut başarısız olursa hatanın gösterdiği satırlar da eklenir.
 
 **Copilot'un yaptığını nasıl geri alırım?** Panelde **dosya değişti** satırına, sonra **Geri al** düğmesine tıklayın. Neleri kapsadığı [yukarıda](#değişiklikleri-görün-geri-alın-commit-edin). Bir komutun sildiği şeye karşı yalnızca git veya yedek işe yarar; git altında bir klasör önermemizin nedeni bu.
 
@@ -242,11 +245,12 @@ Küçük bir pencere tam olarak ne yapılacağını gösterir. Panelden de cevap
 | Odada güvercin var | Camı kapatın. |
 | "Python bulunamadı" | `brew install python@3.13` çalıştırın, sonra yeniden başlayın. |
 | Komut bloğunu kopyaladınız ama güvercin değişmedi | Metni seçerek değil, bloğun veya cevabın kopyala düğmesiyle kopyalayın. |
-| Copilot komut bloğu yazmayı unuttu | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd> ile metni tekrar kopyalayıp yapıştırın; kuralları hatırlatır. |
+| Copilot komut bloğu yazmayı unuttu | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd> ile metni tekrar kopyalayıp yapıştırın; komutları hatırlatır. |
 | Çok sık izin istiyor | **Otomatik** veya **Deli Kuş** modunu seçin. |
 | Cevaplar yarıda kesiliyor | Ayarlar'da çıkış uzunluğunu küçültün veya ölçün. |
 | Yapıştırılacak metni kaybettiniz | <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd> tuşlarına basın; tekrar kopyalanır. |
 | Geri alma bir dosyaya dokunmadı | O dosya Copilot'tan sonra da değişmiş; siz ya da biçimlendirici gibi bir komut değiştirmiştir. Pencerede dosyayı açıp **Bu dosyayı geri al**, sonra **Yine de geri al** deyin. |
+| **Güncelle** dedikten sonra "kurulamadı" | [Kurulum komutunu](#kurulum-komutu) yeniden çalıştırın. |
 | Sarı güvercin ve **!** | Tıklayın. Panel ne olduğunu söyler ve **Devam et** seçeneğini sunar. |
 
 ## Kaldırma

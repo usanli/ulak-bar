@@ -7,6 +7,7 @@ cask "ulak-bar" do
   desc "Lets a web chat such as Copilot work on a local folder"
   homepage "https://github.com/usanli/ulak-bar"
 
+  auto_updates true
   depends_on formula: "python@3.13"
   depends_on macos: :sonoma
 

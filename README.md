@@ -43,7 +43,7 @@ curl -fsSL https://raw.githubusercontent.com/usanli/ulak-bar/main/install.sh | s
 
 The [script](install.sh) downloads the latest release, checks its SHA-256, installs it into `/Applications` (or `~/Applications` without admin rights) and opens it. To read it first: `curl -fsSLO https://raw.githubusercontent.com/usanli/ulak-bar/main/install.sh`, then `sh install.sh`.
 
-**To update**, run the same command again.
+**To update**, click **Update** in the panel. When a new version is out, a line there says so. It is downloaded, its SHA-256 is checked, and the app opens again where you were. Nothing is installed without that click. Running the same command again updates too.
 
 ### Homebrew
 
@@ -116,6 +116,8 @@ I'll run the tests first and look at the file they use.
 **You** write the next wish straight into the same chat: "Now add multiplication." There is no need to go back to the panel or to copy a new text.
 
 Lines that start with `@@` are Copilot's commands to your Mac. You never have to write them.
+
+The first text is the long one: it explains the commands to Copilot and shows it a map of your folder. After that, texts hold what Copilot asked for and little else, so the chat fills up slowly. If your project has tests, Copilot asks you once whether to run them after each change.
 
 ### Going on with the chat
 
@@ -216,7 +218,8 @@ A small window shows exactly what is about to happen. You can answer in the menu
 ## Security and privacy
 
 - **What you paste goes to the chat.** The texts contain the parts of your files Copilot asks for. Use a chat your organization allows for that code.
-- **Ulak Bar itself sends nothing.** It has no account, no telemetry and no server. Its two halves talk over `127.0.0.1` only. A command you allow can use the network, as in a terminal.
+- **Ulak Bar itself sends nothing about you or your files.** It has no account, no telemetry and no server. Its two halves talk over `127.0.0.1` only. A command you allow can use the network, as in a terminal.
+- **It asks GitHub for new versions.** When the app starts, and once a day while it stays open, it looks at the page of this repository's latest release. GitHub sees that request as it sees any visit. To switch it off: `defaults write app.ulak.bar updates -bool false`.
 - **Your clipboard is left alone.** Copied text is looked at only while a reply is awaited, and used only if it is one.
 - **Files outside the folder are out of reach.** Copilot's file changes stay in the folder you chose. Commands have no such limit; that is what the permissions are for.
 - **Earlier versions of your files stay on your Mac.** For the undo, Ulak Bar keeps them in the folder `.ulak` of your project.
@@ -226,7 +229,7 @@ A small window shows exactly what is about to happen. You can answer in the menu
 
 **Which Copilot does it work with?** Any chat you can paste text into and copy a reply from. The app does not touch your browser; it only uses the clipboard.
 
-**Does Copilot get all my files?** No. The first text has a list of the files and the project's instruction file, if there is one. After that go the files Copilot asks to read and the output of commands.
+**Does Copilot get all my files?** No. The first text has a map: the names of the files, what the code files define, such as functions and classes, and the project's instruction file, if there is one. After that go the files Copilot asks to read and the output of commands. When a command fails, the lines its error points to go along.
 
 **How do I undo what Copilot did?** Click **files changed** in the panel, then **Undo**. See [above](#see-undo-and-commit-the-changes) for what it covers. Only git or a backup helps against a command that deleted something, which is why we suggest a folder under git.
 
@@ -244,11 +247,12 @@ A small window shows exactly what is about to happen. You can answer in the menu
 | A pigeon in the room | Close the window. |
 | "Python was not found" | Run `brew install python@3.13`, then start again. |
 | You copied a command block and the pigeon did not change | Use the copy button of the block or the reply, not a text selection. |
-| Copilot forgot to write a command block | Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd> and paste the text again; it repeats the rules. |
+| Copilot forgot to write a command block | Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd> and paste the text again; it names the commands. |
 | It asks for permission too often | Choose **Auto** or **Mad Bird**. |
 | Replies are cut off | Make the output length smaller in Settings, or measure it. |
 | You lost the text to paste | Press <kbd>⌃</kbd><kbd>⌥</kbd><kbd>U</kbd>; it is copied again. |
 | Undo left a file as it is | It changed after Copilot, by you or by a command such as a formatter. Open the file in the window and choose **Undo this file**, then **Undo anyway**. |
+| "could not be installed" after **Update** | Run the [install command](#install-script) again. |
 | Yellow with **!** | Click it. The panel says what happened and offers **Go on**. |
 
 ## Uninstall

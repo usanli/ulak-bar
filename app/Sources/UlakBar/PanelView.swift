@@ -33,6 +33,7 @@ struct PanelView: View {
             }
             .padding(14)
             .background(Color(nsColor: Pigeon.night), in: RoundedRectangle(cornerRadius: 12))
+            update
             card
             if state.folder != nil {
                 if !changes.files.isEmpty { changed }
@@ -43,6 +44,49 @@ struct PanelView: View {
             Divider()
             footer
         }
+    }
+
+    @ViewBuilder private var update: some View {
+        switch state.update {
+        case .none:
+            EmptyView()
+        case .found(let version):
+            news(words("Ulak Bar \(version) çıktı", "Ulak Bar \(version) is out"), words("Güncelle", "Update"))
+        case .installing(let version):
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(words("\(version) indiriliyor…", "Getting \(version)…"))
+            }
+            .font(.system(size: 12)).padding(.horizontal, 14)
+        case .failed(let version, let why):
+            VStack(alignment: .leading, spacing: 4) {
+                news(
+                    words("\(version) kurulamadı", "\(version) could not be installed"),
+                    words("Tekrar dene", "Try again"))
+                Text(
+                    words(
+                        "Kurulum komutunu Terminal'de yeniden çalıştırmak da günceller. Nedeni: \(why)",
+                        "Running the install command again updates it too. The reason: \(why)")
+                )
+                .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(4)
+                .fixedSize(horizontal: false, vertical: true).padding(.horizontal, 14)
+            }
+        }
+    }
+
+    private func news(_ title: String, _ action: String) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "arrow.down.circle").foregroundStyle(.secondary)
+            Text(title).fontWeight(.medium)
+            Spacer()
+            Button(action, action: state.installUpdate).controlSize(.small)
+                .disabled(state.folder != nil && !state.settled)
+                .help(
+                    words(
+                        "İndirir, doğrular ve uygulamayı yeniden açar. Açık sohbet kaldığı yerden sürer.",
+                        "Downloads it, checks it and opens the app again. The open chat goes on."))
+        }
+        .font(.system(size: 13)).padding(.horizontal, 14)
     }
 
     private var card: some View {

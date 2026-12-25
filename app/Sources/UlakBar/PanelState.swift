@@ -20,6 +20,16 @@ final class PanelState: ObservableObject {
     @Published var notifications = true
     @Published var atLogin = false
 
+    /// A newer version on GitHub, and what became of the click on it.
+    enum Update: Equatable {
+        case none
+        case found(String)
+        case installing(String)
+        case failed(String, String)
+    }
+
+    @Published var update = Update.none
+
     @Published var asksPermission = false
     var answer: (String) -> Void = { _ in }
     var stopAsking: () -> Void = {}
@@ -32,6 +42,7 @@ final class PanelState: ObservableObject {
     var setNotifications: (Bool) -> Void = { _ in }
     var setAtLogin: (Bool) -> Void = { _ in }
     var showChanges: () -> Void = {}
+    var installUpdate: () -> Void = {}
     var stop: () -> Void = {}
     var quit: () -> Void = {}
 }
