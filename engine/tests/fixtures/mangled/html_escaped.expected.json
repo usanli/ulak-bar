@@ -1,0 +1,15 @@
+{
+  "actions": [
+    {
+      "type": "EditFile",
+      "path": "src/app/limits.py",
+      "hunks": [
+        {
+          "search": "def within(value, low, high):\n    return value &gt; low and value &lt; high",
+          "replace": "def within(value: int, low: int, high: int) -&gt; bool:\n    return low &lt;= value &lt;= high"
+        }
+      ]
+    }
+  ],
+  "problems": []
+}

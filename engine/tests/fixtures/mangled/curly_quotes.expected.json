@@ -1,0 +1,16 @@
+{
+  "actions": [
+    {
+      "type": "EditFile",
+      "path": "src/app/greet.py",
+      "hunks": [
+        {
+          "search": "def greet(user):\n    return “Hello, ” + user.login + ‘!’",
+          "replace": "def greet(user):\n    return “Hello, ” + user.display_name + ‘!’"
+        }
+      ]
+    },
+    {"type": "Finish", "summary": "Changed greet() to use the user’s “display_name”."}
+  ],
+  "problems": []
+}

@@ -1,0 +1,15 @@
+@@ REPLY t13
+The bounds should be inclusive, and the function had no annotations.
+
+````
+@@ EDIT src/app/limits.py
+@@ SEARCH
+def within(value, low, high):
+    return value &gt; low and value &lt; high
+@@ REPLACE
+def within(value: int, low: int, high: int) -&gt; bool:
+    return low &lt;= value &lt;= high
+@@ END
+````
+
+I checked the callers: they pass integers &amp; nothing else needs to change.

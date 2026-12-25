@@ -1,0 +1,20 @@
+{
+  "actions": [
+    {
+      "type": "EditFile",
+      "path": "docs/usage.md",
+      "hunks": [
+        {
+          "search": "## Install\n\n```bash\npip install app\n```",
+          "replace": "## Install\n\n```bash\npython -m pip install app\n```\n\nTo check the install:\n\n```bash\napp --version\n```"
+        }
+      ]
+    },
+    {
+      "type": "CreateFile",
+      "path": "docs/reply-example.md",
+      "content": "# Reply example\n\nA reply that finishes the task:\n\n```text\n@@ DONE\nAll tests pass.\n@@ END\n```\n"
+    }
+  ],
+  "problems": []
+}

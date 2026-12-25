@@ -1,4 +1,4 @@
-"""Applying the write actions of one reply (DESIGN.md section 7.4, ADR 0007).
+"""Applying the write actions of one reply.
 
 `Applier.plan` resolves every write action through the path policy, groups
 the actions by resolved file in reply order and evaluates them against an
@@ -8,23 +8,18 @@ each file whose blocks all succeeded, atomically and once, after taking the
 undo snapshots of every file it will write; a file with any refused block
 is not written at all, and its other blocks are reported `skipped`.
 
-Matching runs on the normalised form of the file (docs/protocol.md 1.6
-point 3: U+00A0 becomes a space, zero-width characters are removed), the
-form the reply was parsed in. Lines a hunk does not replace are written
-back from the original text with their original terminators
+Matching runs on the normalised form of the file (U+00A0 becomes a space,
+zero-width characters are removed), the form the reply was parsed in.
+Lines a hunk does not replace are written back from the original text with their original terminators
 (`TextFileStore.write` and the line map), so a file that holds a
 non-breaking space keeps it.
 
-Every summary, detail and diff is redacted when it is made (DESIGN.md
-section 11.5), with the file's path as the redaction origin.
+Every summary, detail and diff is redacted when it is made,
+with the file's path as the redaction origin.
 
-A summary is the text that follows the status in a result line
-(docs/protocol.md section 3, `<status>[, <detail>]`): the count or the
-reason, for example `1 hunk`, `conflicting` or `not written: block 2 for
-this file was refused` (DESIGN.md section 7.4). It is empty when the status
-says everything (`already applied`, `needs confirmation`). The two status
-qualifiers lead the summary: `(dry run)` and `by user`. `result_text` joins
-status and summary into the text after the colon of the result line.
+A summary is the count or the reason, for example `1 hunk`, `conflicting` or
+`not written: block 2 for this file was refused`. It is empty when the status
+says everything (`already applied`, `needs confirmation`).
 """
 
 from __future__ import annotations
@@ -73,29 +68,25 @@ if TYPE_CHECKING:
     from ulak.core.redact.redactor import Redactor
     from ulak.core.undo import UndoStore
 
-Preview: TypeAlias = Literal["never", "always", "ask"]
 _Op: TypeAlias = Literal["edit", "create", "rewrite", "delete"]
 
-# How many close paths a refusal lists (DESIGN.md section 7.2).
+# How many close paths a refusal lists.
 CLOSE_PATHS = 3
 # The default repository walk for close paths stops after this many files.
 CLOSE_PATHS_MAX_FILES = 20000
-# `[core] ignore_file` default, for the default walk (DESIGN.md section 14).
+# `[core] ignore_file` default, for the default walk.
 DEFAULT_IGNORE_FILE = ".ulakignore"
 
-# docs/protocol.md 1.6 point 3, applied to file lines before matching.
+# The parser's normalisation, applied to file lines before matching.
 _NORMALISE = {0x00A0: " ", 0x200B: None, 0x200C: None, 0x200D: None, 0xFEFF: None}
 
 _OK: frozenset[str] = frozenset({"applied", "already_applied"})
 _DIFF_NAME = re.compile(r"diff-(\d+)\.patch")
-# Summaries that qualify the status instead of following it after a comma.
-DRY_RUN = "(dry run)"
 BY_USER = "by user"
-_QUALIFIERS = (DRY_RUN, BY_USER)
 
 
 def normalise_line(line: str) -> str:
-    """A file line in the form the matcher compares (docs/protocol.md 1.6 point 3)."""
+    """A file line in the form the matcher compares."""
     return line.translate(_NORMALISE)
 
 
@@ -111,8 +102,8 @@ def unified_diff(before: Sequence[str], after: Sequence[str], path: str) -> str:
     return "".join(line + "\n" for line in lines)
 
 
-# A line that is only a `<br>` element, raw or entity-escaped, in any case
-# (PLAN.md M1.T4): a chat can put one in place of a blank line.
+# A line that is only a `<br>` element, raw or entity-escaped, in any case:
+# a chat can put one in place of a blank line.
 _BR_LINE = re.compile(r"(?:<|&lt;)br\s*/?(?:>|&gt;)", re.IGNORECASE)
 # The entities a chat can write in place of the characters, with the characters.
 _ENTITIES = (("&lt;", "<"), ("&gt;", ">"), ("&amp;", "&"))
@@ -125,7 +116,7 @@ def _br_line(line: str) -> bool:
 def added_markup(
     action: Action, before: Sequence[str], *, entities: bool
 ) -> tuple[bool, tuple[str, ...]]:
-    """The chat markup a write adds to a file (PLAN.md M1.T4).
+    """The chat markup a write adds to a file.
 
     Returns whether it adds a `<br>` line and the entities it adds, in the
     order `&lt;`, `&gt;`, `&amp;`. `before` are the lines of the file
@@ -159,7 +150,7 @@ def markup_warning(action: Action, before: Sequence[str], *, entities: bool) -> 
     """The warning for the chat markup a write adds (`added_markup`), or None.
 
     The text goes at the end of the action's summary, the result line the
-    model reads, like the revert warning of decision 0028. Nothing is
+    model reads, like the revert warning. Nothing is
     refused: the model can correct the line.
     """
     br, new = added_markup(action, before, entities=entities)
@@ -185,25 +176,6 @@ def and_list(items: Sequence[str]) -> str:
     if len(items) == 1:
         return items[0]
     return f"{', '.join(items[:-1])} and {items[-1]}"
-
-
-def result_text(result: ActionResult) -> str:
-    """The text after the colon of a result line (docs/protocol.md section 3).
-
-    The status as the protocol writes it (`already_applied` becomes
-    `already applied`), then the summary: after a space when the summary
-    starts with a qualifier (`(dry run)`, `by user`), after a comma
-    otherwise, nothing when the summary is empty. For example `applied, 1
-    hunk`, `applied (dry run), 1 hunk`, `refused by user`, `skipped, not
-    written: block 2 for this file was refused`.
-    """
-    status = result.status.replace("_", " ")
-    summary = result.summary
-    if not summary:
-        return status
-    if summary.startswith(_QUALIFIERS):
-        return f"{status} {summary}"
-    return f"{status}, {summary}"
 
 
 @dataclass(frozen=True)
@@ -256,7 +228,7 @@ class _File:
 def _line_changes(before: Sequence[str], after: Sequence[str]) -> tuple[int, int]:
     """Lines removed from `before` and added in `after`, for the REWRITE question.
 
-    Linear in the number of lines (M1.F review: a SequenceMatcher took
+    Linear in the number of lines (a SequenceMatcher took
     minutes on a long file with many equal lines, before the question was
     asked): the common first and last lines are skipped, and the rest is
     compared as multisets, so a line that only moved counts as kept. For
@@ -289,18 +261,12 @@ class _Refusal(Exception):
 
 
 class Applier:
-    """Plans and writes the write actions of one reply (DESIGN.md section 7.4).
+    """Plans and writes the write actions of one reply.
 
-    Additions to the constructor of DESIGN.md section 7.4, all keyword-only:
+    Keyword arguments:
 
     - `redactor` (required): every summary, detail and diff is redacted
-      with it when made (DESIGN.md section 11.5).
-    - `ask`: asks the user a question with a free answer, used by
-      `preview="ask"` for the answers y, n, a and q; None means `confirm`
-      is asked instead (y or n only). Either returning None means nobody
-      can be asked.
-    - `notify`: shows the user a text (the diff of `preview="always"` and
-      `"ask"`); None shows nothing.
+      with it when made.
     - `newline`: the line ending of created files (`[files] newline` as
       resolved for the repository).
     - `repo_files`: the repository file list for the close paths of a
@@ -321,21 +287,14 @@ class Applier:
         undo: UndoStore,
         files: TextFileStore,
         confirm: Callable[[str], bool | None],
-        strict: bool,
-        dry_run: bool,
-        preview: Preview,
         confirm_delete: bool,
         confirm_rewrite_over: int,
         *,
         redactor: Redactor,
-        ask: Callable[[str], str | None] | None = None,
-        notify: Callable[[str], None] | None = None,
         newline: Eol = "\n",
         repo_files: Callable[[], Sequence[str]] | None = None,
         case_insensitive: bool | None = None,
     ) -> None:
-        if preview not in ("never", "always", "ask"):
-            raise ValueError(f"preview must be never, always or ask, not {preview!r}")
         if newline not in ("\n", "\r\n"):
             raise ValueError(f"newline must be '\\n' or '\\r\\n', not {newline!r}")
         self.root = Path(root)
@@ -343,14 +302,9 @@ class Applier:
         self.undo = undo
         self.files = files
         self.confirm = confirm
-        self.strict = strict
-        self.dry_run = dry_run
-        self.preview: Preview = preview
         self.confirm_delete = confirm_delete
         self.confirm_rewrite_over = confirm_rewrite_over
         self.redactor = redactor
-        self.ask = ask
-        self.notify = notify
         self.newline: Eol = newline
         self._repo_files = repo_files
         self._case_insensitive = case_insensitive
@@ -600,12 +554,7 @@ class Applier:
 
     def _ask_confirmations(self, states: Sequence[_File]) -> None:
         """Ask for DELETE and large REWRITE confirmations of files that will be written."""
-        if self.dry_run:
-            return
-        refused_anywhere = any(b.status not in _OK for state in states for b in state.blocks)
         for state in states:
-            if self.strict and refused_anywhere:
-                return
             if any(b.status not in _OK for b in state.blocks):
                 continue
             prompt: str | None = None
@@ -617,28 +566,22 @@ class Applier:
                     removed, added = _line_changes(state.original.lines, state.lines)
                     prompt = (
                         f"REWRITE {state.rel}: replace all {count} lines of this file with "
-                        f"{_count(len(state.lines), 'new line')} ({_count(removed, 'line')} removed, "
-                        f"{added} added; `--preview` shows each diff before writing)?"
+                        f"{_count(len(state.lines), 'new line')} "
+                        f"({_count(removed, 'line')} removed, {added} added)?"
                     )
             if prompt is None:
                 continue
             answer = self.confirm(prompt)
             if answer is True:
                 continue
-            refused_anywhere = True
-            reason = (
-                "nobody could be asked (non-interactive)"
-                if answer is None
-                else "the user answered no"
-            )
+            reason = "nobody could be asked" if answer is None else "I said no"
             for b in state.blocks:
                 if b.status == "applied" and not isinstance(b.action, EditFile):
                     _refuse(
                         b,
                         "needs_confirmation",
                         "",
-                        f"{prompt.split(':', 1)[0]} needs confirmation and {reason};"
-                        f" nothing was written to {state.rel}",
+                        reason,
                     )
 
     def _file_plan(self, state: _File) -> FilePlan:
@@ -670,15 +613,6 @@ class Applier:
         def put(result: ActionResult) -> None:
             final[id(result.action)] = result
 
-        refused_numbers = [self._number(r) for r in order if r.status not in _OK]
-        if self.strict and refused_numbers:
-            for result in order:
-                if result.status in _OK:
-                    put(self._skip(result, f"strict mode is on and {_blocks(refused_numbers)}"))
-                else:
-                    put(result)
-            return self._ordered(order, final)
-
         writable: list[FilePlan] = []
         for plan in plans:
             numbers = [self._number(r) for r in plan.results if r.status not in _OK]
@@ -700,148 +634,23 @@ class Applier:
                 for result in plan.results:
                     put(result)
 
-        if self.dry_run:
-            for plan in writable:
-                self._dry_run(plan, put)
-            return self._ordered(order, final)
-
-        accepted = self._previewed(writable, put)
-        if self.strict and len(accepted) < len(writable):
-            kept = {id(plan) for plan in accepted}
-            declined = [
-                self._number(r) for plan in writable if id(plan) not in kept for r in plan.results
-            ]
-            for plan in accepted:
-                for result in plan.results:
-                    put(self._skip(result, f"strict mode is on and {_blocks(declined)}"))
-            return self._ordered(order, final)
-
-        # Snapshots of every file first (ADR 0007), then the writes.
+        # Snapshots of every file first, then the writes.
         ready: list[FilePlan] = []
-        refused_now: list[int] = []
-        for plan in accepted:
+        for plan in writable:
             expected = plan.original.sha256 if plan.original is not None else None
             try:
                 snapshot = self.undo.snapshot(plan.path)
             except (UlakError, OSError) as error:  # reported per file; other files go on
                 self._fail_all(plan, error, put)
-                refused_now.extend(self._number(r) for r in plan.results)
                 continue
             if snapshot != expected:
                 self._changed(plan, put)
-                refused_now.extend(self._number(r) for r in plan.results)
                 continue
             ready.append(plan)
-        if self.strict and refused_now:
-            # All-or-nothing (ADR 0007): no file has been written yet.
-            for plan in ready:
-                for result in plan.results:
-                    put(self._skip(result, f"strict mode is on and {_blocks(refused_now)}"))
-            return self._ordered(order, final)
         turn = f"t{self.undo.session.state.turn}"
         for plan in ready:
             self._write(plan, turn, put)
         return self._ordered(order, final)
-
-    def _previewed(
-        self, plans: Sequence[FilePlan], put: Callable[[ActionResult], None]
-    ) -> list[FilePlan]:
-        """The plans the user lets through (`preview`); the rest get their results."""
-        if self.preview == "never":
-            return list(plans)
-        accepted: list[FilePlan] = []
-        mode: Literal["ask", "all", "quit"] = "ask" if self.preview == "ask" else "all"
-        for plan in plans:
-            diff = self._diff(plan)
-            if self.notify is not None and mode != "quit":
-                self.notify(diff or f"{plan.path}: no textual change\n")
-            if mode == "all":
-                accepted.append(plan)
-                continue
-            if mode == "quit":
-                answer: str | None = "n"
-            else:
-                answer = self._ask_preview(plan.path)
-            if answer in ("y", "a"):
-                accepted.append(plan)
-                if answer == "a":
-                    mode = "all"
-                continue
-            if answer == "q":
-                mode = "quit"
-            for result in plan.results:
-                if answer is None:
-                    put(
-                        replace(
-                            result,
-                            status="needs_confirmation",
-                            summary="",
-                            detail=self._redact(
-                                f"the preview needs an answer and nobody could be asked;"
-                                f" nothing was written to {plan.path}",
-                                plan.path,
-                            ),
-                            changes=(),
-                        )
-                    )
-                else:
-                    put(
-                        replace(
-                            result,
-                            status="refused",
-                            summary=BY_USER,
-                            detail=self._redact(
-                                f"the user declined the change to {plan.path} after the"
-                                " preview; nothing was written",
-                                plan.path,
-                            ),
-                            changes=(),
-                        )
-                    )
-        return accepted
-
-    def _ask_preview(self, path: str) -> str | None:
-        if self.ask is not None:
-            raw = self.ask(f"apply the changes to {path} shown above? [y/n/a/q]")
-            if raw is None:
-                return None
-            answer = raw.strip().lower()[:1]
-            return answer if answer in ("y", "n", "a", "q") else "n"
-        confirmed = self.confirm(f"apply the changes to {path} shown above?")
-        if confirmed is None:
-            return None
-        return "y" if confirmed else "n"
-
-    def _dry_run(self, plan: FilePlan, put: Callable[[ActionResult], None]) -> None:
-        diff = self._diff(plan)
-        shown = plan.new_lines is not None  # a DELETE is skipped, not shown
-        ref = self._store_diff(diff) if diff and shown else None
-        for result in plan.results:
-            if result.status != "applied":
-                put(result)
-                continue
-            if isinstance(result.action, DeleteFile):
-                put(
-                    replace(
-                        result,
-                        status="skipped",
-                        summary=self._redact(f"{DRY_RUN}, DELETE {plan.path}", plan.path),
-                        detail="",
-                        changes=(),
-                    )
-                )
-                continue
-            summary = f"{DRY_RUN}, {result.summary}" if result.summary else DRY_RUN
-            detail = diff + ("\n" + result.detail if result.detail else "")
-            put(
-                replace(
-                    result,
-                    summary=self._redact(summary, plan.path),
-                    detail=detail.rstrip("\n"),
-                    detail_ref=ref,
-                    changes=(),
-                )
-            )
 
     def _write(self, plan: FilePlan, turn: str, put: Callable[[ActionResult], None]) -> None:
         expected = plan.original.sha256 if plan.original is not None else None
@@ -1026,7 +835,7 @@ class Applier:
 
         The walk applies the built-in exclusions, `.gitignore` and the
         default ignore file, and never follows a symlink or junction to a
-        directory (DESIGN.md section 9.2). A root that cannot be listed
+        directory. A root that cannot be listed
         gives no paths.
         """
         policy = self.policies.path
@@ -1062,7 +871,7 @@ class Applier:
 
         `plan` groups the actions of a reply by it; the step machine uses it
         to find the write blocks of a file whose other block the parser
-        refused (docs/protocol.md 1.7).
+        refused.
 
         An existing file is keyed by its identity (device and inode, which
         Windows fills for NTFS too), so two names are one file exactly when
@@ -1109,10 +918,10 @@ def _keep_unchanged(
     A REPLACE line equal to the normalised form of a line of the matched
     region (aligned with difflib) is a kept context line: it is written
     from the file's own text with its own terminator, so a non-breaking
-    space or zero-width character on it stays (docs/protocol.md 1.6 point
-    3). The other lines are new and get the file's dominant ending.
+    space or zero-width character on it stays.
+    The other lines are new and get the file's dominant ending.
 
-    The work is bounded (M1.F review: difflib took minutes on a long hunk
+    The work is bounded (difflib took minutes on a long hunk
     of changed lines separated by blank lines). The common first and last
     lines are paired directly; the lines between them are aligned with
     difflib only when both sides have at most `_KEEP_DIFF_LIMIT` lines,

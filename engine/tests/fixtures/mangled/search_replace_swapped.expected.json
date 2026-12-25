@@ -1,0 +1,6 @@
+{
+  "actions": [
+    {"type": "DeleteFile", "path": "src/app/legacy.py"}
+  ],
+  "problems": ["malformed"]
+}

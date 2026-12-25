@@ -1,0 +1,16 @@
+{
+  "actions": [
+    {
+      "type": "EditFile",
+      "path": "src/app/status.py",
+      "hunks": [
+        {
+          "search": "41:    def is_done(self):\n42:        return self.state is \"done\"",
+          "replace": "41:    def is_done(self):\n42:        return self.state == \"done\""
+        }
+      ]
+    },
+    {"type": "RunCommand", "command": "python -m unittest tests.test_status"}
+  ],
+  "problems": []
+}

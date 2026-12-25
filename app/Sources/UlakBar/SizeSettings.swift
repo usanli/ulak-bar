@@ -126,7 +126,7 @@ final class SizeSettings: ObservableObject {
         let mark = what == "request" ? "ULAK-LAST" : "R00001"
         guard text.contains(mark), !text.hasPrefix("ulak size check") else { return false }
         run { server in
-            let result = try await server.measured(text)
+            let result = try await server.measured(what, text)
             self.measuring = .done(what, measured: result.measured, suggested: result.suggested)
             try await self.store([(what, result.suggested)], server)
             try await self.fit(server)
@@ -157,7 +157,7 @@ final class SizeSettings: ObservableObject {
         if let server, server.running { return server }
         let environment = await Launch.environment()
         guard let ulak = Launch.ulak(environment) else { throw ServerError(Launch.noPython) }
-        let new = try Server(command: ulak, environment: environment, home: try Launch.home())
+        let new = Server(command: ulak, environment: environment, home: try Launch.home())
         try await new.start()
         server = new
         return new

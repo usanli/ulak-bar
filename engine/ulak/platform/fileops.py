@@ -1,4 +1,4 @@
-"""Atomic file replacement with the retry and diagnosis rules of DESIGN 7.5.
+"""Atomic file replacement with the a retry and a diagnosis.
 
 `replace` moves a finished temporary file over its target. On Windows a
 target that another program (an editor, an indexer, a sync client, an

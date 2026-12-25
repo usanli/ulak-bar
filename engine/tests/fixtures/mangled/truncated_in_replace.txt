@@ -1,0 +1,22 @@
+@@ REPLY t6
+Two changes: the parser accepts an empty line, and the command line gets the new flag.
+
+````
+@@ EDIT src/app/parser.py
+@@ SEARCH
+    if not line:
+        raise ValueError("empty line")
+@@ REPLACE
+    if not line:
+        return None
+@@ END
+````
+
+````
+@@ EDIT src/app/cli.py
+@@ SEARCH
+    parser.add_argument("--verbose", action="store_true")
+    return parser
+@@ REPLACE
+    parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--allow-empty", action="store_tr

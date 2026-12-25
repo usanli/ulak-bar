@@ -1,6 +1,6 @@
 import Foundation
 
-/// The part of `/api/poll` of `ulak gui` (ulak/web/engine.py, `_state`) the menu bar app uses.
+/// The state in an answer of `/api/poll` (engine/ulak/app/session.py, `_state`).
 public struct ServerState: Decodable, Equatable {
     public struct Session: Decodable, Equatable {
         public var id: String
@@ -45,7 +45,6 @@ public struct ServerState: Decodable, Equatable {
     public var relay: Relay?
     public var request: String?
     public var prompt: Prompt?
-    public var measure: Measure?
 
     public init(
         root: String, needsFolder: Bool = false, phase: String, busy: Bool = false,
@@ -64,12 +63,12 @@ public struct ServerState: Decodable, Equatable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case root, phase, busy, waiting, session, relay, request, prompt, measure
+        case root, phase, busy, waiting, session, relay, request, prompt
         case needsFolder = "needs_folder"
     }
 }
 
-/// One transcript block: `kind` is user, prose, tools, notice, warning, error or decision.
+/// Something ulak shows: `kind` is prose, notice, warning or error.
 public struct Block: Decodable, Equatable {
     public var seq: Int
     public var kind: String
@@ -81,14 +80,10 @@ public struct Block: Decodable, Equatable {
     }
 }
 
-/// An open size check; `result` once the chat's answer was read.
+/// What the chat's answer to a size check says, in characters.
 public struct Measure: Decodable, Equatable {
-    public struct Result: Decodable, Equatable {
-        public var measured: Int
-        public var suggested: Int
-    }
-    public var what: String
-    public var result: Result?
+    public var measured: Int
+    public var suggested: Int
 }
 
 /// The sizes a user can set, by ulak's names: request, reply, output and file.

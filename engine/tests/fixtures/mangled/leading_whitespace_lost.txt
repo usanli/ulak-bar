@@ -1,0 +1,19 @@
+@@ REPLY t4
+The loop skipped the last row. Here is the fix:
+
+@@ EDIT src/app/report.py
+@@ SEARCH
+def totals(rows):
+result = []
+for i in range(len(rows) - 1):
+result.append(rows[i].amount)
+return result
+@@ REPLACE
+def totals(rows):
+result = []
+for row in rows:
+result.append(row.amount)
+return result
+@@ END
+
+@@ RUN python -m unittest tests.test_report

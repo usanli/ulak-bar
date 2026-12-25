@@ -1,4 +1,4 @@
-"""What the model has already seen (DESIGN.md section 9.4, ADR 0020).
+"""What the model has already seen.
 
 The ledger maps a repository-relative path to the hash of the content that was
 last sent and the turn that carried it. The session keeps the mapping in its
@@ -49,8 +49,24 @@ class Ledger:
         entry = self._entries.get(path)
         return entry is None or entry.sha256 != sha256
 
+    def forget(self, path: str) -> None:
+        """Forget `path`, which the model deleted."""
+        self._entries.pop(path, None)
+
+    def forget_turn(self, turn_id: str) -> None:
+        """Forget what went out in `turn_id`, a text the user never carried to the chat.
+
+        A file that text named as changed (`partial` is (0, 0)) stays, with a
+        hash that no content has, so that the next text names it again.
+        """
+        for path in [p for p, entry in self._entries.items() if entry.turn_id == turn_id]:
+            if self._entries[path].partial == (0, 0):
+                self.record(path, "?", turn_id, (0, 0))
+            else:
+                del self._entries[path]
+
     def reset(self) -> None:
-        """Forget everything (new chat, stale session, ConversationLost)."""
+        """Forget everything (new chat)."""
         self._entries.clear()
 
     def paths(self) -> list[str]:

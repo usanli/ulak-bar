@@ -1,0 +1,17 @@
+Here is the patch for the off-by-one in `paginate`:
+
+```diff
+--- a/src/app/pages.py
++++ b/src/app/pages.py
+@@ -10,7 +10,6 @@ def paginate(items, start, size):
+     if size <= 0:
+         raise ValueError("size must be positive")
+-    last = start + size - 1
+-    return items[start:last]
++    return items[start:start + size]
+
+
+ def page_count(items, size):
+```
+
+Apply it with `git apply` and run the tests.

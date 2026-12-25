@@ -1,0 +1,36 @@
+Sure! Let me go through this step by step.
+
+@@ REPLY t9
+
+## What I found
+
+The `load_config` function reads the file twice. In the reply format each block ends with `@@ END`, so I kept the block short.
+
+1. Remove the second read.
+2. Look at the existing tests before writing a new one.
+
+````python
+@@ EDIT src/app/config.py
+@@ SEARCH
+    text = path.read_text(encoding="utf-8")
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+@@ REPLACE
+    text = path.read_text(encoding="utf-8")
+    data = tomllib.loads(text)
+@@ END
+````
+
+**Why this works:** the second read was redundant. Note that the
+`@@ SEARCH` text has to match the file exactly.
+
+> Tip: run the tests after applying.
+
+---
+
+### Next steps
+
+@@ TREE tests 2
+
+@@ READ tests/test_config.py
+
+Let me know if you want me to add a test for the empty file case!

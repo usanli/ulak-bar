@@ -1,22 +1,18 @@
 """RUN: run a shell command in the repository root.
 
-Grammar (docs/protocol.md section 1.2): `@@ RUN <command>`; the rest of the
+Grammar: `@@ RUN <command>`; the rest of the
 line is the command, kept as written. The protocol layer does not judge
-commands; the command policy does (DESIGN.md section 10.2).
+commands; the command policy does.
 
-`handle` (DESIGN.md 6.2 step 3, 10, 11.3) asks `CommandPolicy` first:
+`handle` asks `CommandPolicy` first:
 
-- dry run: nothing is asked or run; `skipped`, summary
-  `(dry run), policy decision: <decision> (<reason>)`.
 - "deny": `refused`, the reason as the summary.
 - "confirm": `ctx.confirm("RUN <command>: run this command? (<reason>)")`;
   None (nobody can be asked) or False gives `needs_confirmation` with an
   empty summary and the reason in the detail, and the command does not
   run.
 - "allow", or "confirm" answered True: `ctx.runner.run(command)`. A
-  command that ran is `ok` whatever its exit code (docs/protocol.md 3:
-  the command ran); the summary is `exit 0`, `exit <code> (command
-  failed)` for any other code, so that a failure reads as one, or `timed
+  command that ran is `ok` whatever its exit code; the summary is `exit <code>` or `timed
   out after <N> s`, the detail the output as
   truncated for the model, `detail_ref` the full output file. A command
   that could not be started is `failed` with the reason; an OSError from
@@ -24,8 +20,8 @@ commands; the command policy does (DESIGN.md section 10.2).
   can happen after the command ran) is `failed` with reason `os_error`.
 
 The command reaches the policy, the prompt and the runner exactly as the
-model sent it: nothing is normalised and no placeholder is restored
-(DESIGN.md 10.3 and 11.5). Summaries and details pass through
+model sent it: nothing is normalised and no placeholder is restored.
+Summaries and details pass through
 `ctx.result`, which redacts them under an origin that `[redact]
 allow_paths` cannot exempt; the runner has already redacted the output,
 and a second pass leaves its placeholders whole. `ctx.runner` writes
@@ -36,10 +32,6 @@ directory.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
-from typing import Any
-
-from ulak.core.edit.applier import DRY_RUN
 from ulak.core.exec.runner import CommandOutput
 from ulak.core.types import (
     Action,
@@ -49,19 +41,8 @@ from ulak.core.types import (
     ToolArgError,
     ToolSpec,
     UlakError,
-    default_from_json,
 )
-from ulak.tools import nonblank
 from ulak.tools.context import ToolContext
-
-JSON_SCHEMA: Mapping[str, Any] = {
-    "type": "object",
-    "properties": {
-        "command": {"type": "string", "description": "Shell command run in the repository root."},
-    },
-    "required": ["command"],
-    "additionalProperties": False,
-}
 
 
 def parse_args(argument: str, body: str, hunks: tuple[Hunk, ...]) -> RunCommand:
@@ -69,16 +50,6 @@ def parse_args(argument: str, body: str, hunks: tuple[Hunk, ...]) -> RunCommand:
     if not command:
         raise ToolArgError("RUN needs a command")
     return RunCommand(command=command)
-
-
-def from_json(args: Mapping[str, Any]) -> RunCommand:
-    # Same rule as parse_args: a command is required and kept without the
-    # surrounding blanks.
-    action = default_from_json(args, action_type=RunCommand)
-    assert isinstance(action, RunCommand)
-    if "command" not in args:
-        raise ToolArgError("RUN: missing argument command")
-    return RunCommand(command=nonblank("RUN", "command", action.command).strip())
 
 
 def handle(action: Action, ctx: ToolContext) -> ActionResult:
@@ -89,30 +60,13 @@ def handle(action: Action, ctx: ToolContext) -> ActionResult:
     decision = policy.decide(command)
     reason = policy.explain(command)
 
-    if ctx.dry_run:
-        return ctx.result(
-            action,
-            "skipped",
-            f"{DRY_RUN}, policy decision: {decision} ({reason})",
-            f"dry run: the command was not run\ncommand: {command}\n"
-            f"policy decision: {decision} ({reason})",
-        )
     if decision == "deny":
         return ctx.result(action, "refused", reason, f"the command was not run: {reason}")
     if decision == "confirm":
         answer = ctx.confirm(f"RUN {command}: run this command? ({reason})")
         if answer is not True:
-            who = (
-                "nobody could be asked (non-interactive)"
-                if answer is None
-                else "the user answered no"
-            )
-            return ctx.result(
-                action,
-                "needs_confirmation",
-                "",
-                f"the command needs confirmation ({reason}) and {who}; it was not run",
-            )
+            who = "nobody could be asked" if answer is None else "I said no"
+            return ctx.result(action, "needs_confirmation", "", who)
 
     try:
         output = ctx.runner.run(command)
@@ -139,15 +93,9 @@ def handle(action: Action, ctx: ToolContext) -> ActionResult:
     )
 
 
-# After the exit code of a RUN that exited with a code other than 0.
-COMMAND_FAILED = "(command failed)"
-
-
 def _outcome(output: CommandOutput, timeout_s: float) -> str:
     if output.timed_out:
         return f"timed out after {timeout_s:g} s"
-    if output.exit_code != 0:
-        return f"exit {output.exit_code} {COMMAND_FAILED}"
     return f"exit {output.exit_code}"
 
 
@@ -156,10 +104,8 @@ SPEC = ToolSpec(
     kind="single_line",
     action_type=RunCommand,
     modes=frozenset({"edit", "auto"}),
-    description="Run a shell command in the repository root; the rest of the line is the command.",
-    example="@@ RUN python -m pytest -q",
-    json_schema=JSON_SCHEMA,
+    usage="RUN <command>",
+    description="run a shell command in the project folder",
     parse_args=parse_args,
     handle=handle,
-    from_json=from_json,
 )

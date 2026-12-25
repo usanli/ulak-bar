@@ -1,4 +1,4 @@
-"""Command execution (DESIGN.md section 10).
+"""Command execution.
 
 `runner` holds `CommandRunner`, `CommandOutput` and the output helpers
 `truncate_output`, `filter_output` and `strip_ansi`. The command policy is

@@ -1,17 +1,17 @@
 """READ: send a whole file or a line range in the next request.
 
-Grammar (docs/protocol.md section 1.2): `@@ READ <path>` or
+Grammar: `@@ READ <path>` or
 `@@ READ <path> <start>-<end>`, lines 1-based and inclusive. Native tool
 arguments are `path`, `start_line` and `end_line`.
 
-The handler checks that the file can be sent; the context builder puts the
-content of every `ok` READ into the next request (DESIGN.md 9.6). So the
+The handler checks that the file can be sent; the text builder puts the
+content of every `ok` READ into the next request. So the
 result carries no content: its summary is the line count (`44 lines`,
 `lines 10 to 40 of 44`), plus `; ignored for context by rule <rule>` for a
-file the ignore rules exclude (DESIGN.md 9.2). Refusals give the reason as
+file the ignore rules exclude. Refusals give the reason as
 the summary (a path policy rule, `missing`, `not_a_file`, `binary`,
 `unsupported`, `out_of_range`) and the message, with the closest existing
-paths for a policy rule or a missing file, as the detail (DESIGN.md 7.2).
+paths for a policy rule or a missing file, as the detail.
 """
 
 from __future__ import annotations
@@ -19,10 +19,8 @@ from __future__ import annotations
 import os
 import re
 import stat
-from collections.abc import Mapping
-from typing import Any
 
-from ulak.core.context.builder import MAX_OUTLINE_READ_BYTES
+from ulak.core.textfile import MAX_WHOLE_READ_BYTES
 from ulak.core.textfile import TextFileError
 from ulak.core.types import (
     Action,
@@ -33,35 +31,10 @@ from ulak.core.types import (
     ToolArgError,
     ToolSpec,
 )
-from ulak.tools import (
-    check_arguments,
-    is_int,
-    nonblank,
-    take_token,
-    text_int,
-)
+from ulak.tools import take_token, text_int
 from ulak.tools.context import ToolContext, with_close_paths
 
 _RANGE = re.compile(r"([0-9]+)[ \t]*-[ \t]*([0-9]+)")
-
-JSON_SCHEMA: Mapping[str, Any] = {
-    "type": "object",
-    "properties": {
-        "path": {"type": "string", "description": "File path relative to the repository root."},
-        "start_line": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "First line to send (1-based). Give both lines or neither.",
-        },
-        "end_line": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "Last line to send (inclusive).",
-        },
-    },
-    "required": ["path"],
-    "additionalProperties": False,
-}
 
 
 def _line_range(start: int, end: int) -> tuple[int, int]:
@@ -86,27 +59,6 @@ def parse_args(argument: str, body: str, hunks: tuple[Hunk, ...]) -> ReadFile:
         )
     start, end = text_int("READ", match[1]), text_int("READ", match[2])
     return ReadFile(path=path, line_range=_line_range(start, end))
-
-
-def from_json(args: Mapping[str, Any]) -> ReadFile:
-    check_arguments("READ", args, ("path", "start_line", "end_line"), ("path",))
-    path = nonblank("READ", "path", args["path"])
-    start = args.get("start_line")
-    end = args.get("end_line")
-    if start is None and end is None:
-        return ReadFile(path=path)
-    if not is_int(start) or not is_int(end):
-        raise ToolArgError("READ: start_line and end_line must both be integers, or both absent")
-    assert isinstance(start, int) and isinstance(end, int)
-    return ReadFile(path=path, line_range=_line_range(start, end))
-
-
-def to_json(action: Action) -> Mapping[str, Any]:
-    assert isinstance(action, ReadFile)
-    data: dict[str, Any] = {"path": action.path}
-    if action.line_range is not None:
-        data["start_line"], data["end_line"] = action.line_range
-    return data
 
 
 def _lines(count: int) -> str:
@@ -147,7 +99,7 @@ def handle(action: Action, ctx: ToolContext) -> ActionResult:
                 f"{rel} is not a regular file; ulak reads files only",
             )
         if action.line_range is None and status.st_size > max(
-            4 * ctx.files.max_chars + 4, MAX_OUTLINE_READ_BYTES
+            4 * ctx.files.max_chars + 4, MAX_WHOLE_READ_BYTES
         ):
             # Classified in chunks, never read whole, as the builder does.
             kind = ctx.files.classify(rel)
@@ -214,11 +166,8 @@ SPEC = ToolSpec(
     kind="single_line",
     action_type=ReadFile,
     modes=frozenset({"ask", "plan", "edit", "auto"}),
-    description="Send a file, or lines start to end of it (1-based, inclusive), in the next request.",
-    example="@@ READ src/app/util.py 10-40",
-    json_schema=JSON_SCHEMA,
+    usage="READ <path> [<from>-<to>]",
+    description="send a file, or only those lines of it",
     parse_args=parse_args,
     handle=handle,
-    from_json=from_json,
-    to_json=to_json,
 )

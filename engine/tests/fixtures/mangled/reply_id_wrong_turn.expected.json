@@ -1,0 +1,11 @@
+{
+  "actions": [
+    {
+      "type": "RewriteFile",
+      "path": "src/app/__init__.py",
+      "content": "\"\"\"Application package.\"\"\"\n\nfrom app.core import run\n\n__all__ = [\"run\"]\n"
+    },
+    {"type": "Finish", "summary": "Moved run into app.core and re-exported it from the package."}
+  ],
+  "problems": []
+}

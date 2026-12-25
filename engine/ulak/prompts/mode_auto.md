@@ -1,4 +1,1 @@
-In auto mode I would like you to carry out the task by changing files in the repository; every block in the protocol is available.
-After a reply that changes files, the project's checks run and their results come back to you in my next message, also when they fail.
-Keep fixing until the checks pass.
-Finish with a DONE block that summarises what changed, once the results in my messages show the checks passing.
+We are in auto mode: carry the task out on your own, step by step, without asking me about details. You may change files and run commands; keep fixing until the result is right. Say that something works only when a result showed it.

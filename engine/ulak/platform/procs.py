@@ -1,4 +1,4 @@
-"""Process tree termination and the Windows console code page (DESIGN.md 10.3).
+"""Process tree termination and the Windows console code page.
 
 `kill_tree(pid)` ends a command started by `CommandRunner` together with
 every process it started:
@@ -11,9 +11,9 @@ every process it started:
 - Windows: `taskkill /T /F /PID <pid>` ends the process and its
   descendants at once. Assumption (not verified on Windows): /T follows
   parent process ids, so it has to run while the command's process still
-  exists, and descendants of a process that already exited are not found. When taskkill fails and the caller can
-  tell that the process is still running, TerminateProcess (os.kill) ends
-  at least the process itself.
+  exists, and descendants of a process that already exited are not found.
+  When taskkill fails and the caller can tell that the process is still
+  running, TerminateProcess (os.kill) ends at least the process itself.
 
 `ProcessJob.attach(pid)` (Windows) puts a process into a new job object;
 every process it starts afterwards joins the job, and `terminate()` ends
@@ -30,10 +30,9 @@ when that returns 0 because no console is attached. It is None on every
 other platform.
 
 `app_control_code(error)` tells whether a failed program start is
-application control refusing it (Windows errors 1260 and 4551, DESIGN.md
-3.2), and `app_control_note(error)` is the text the clipboard tools and the
-command runner add to their error message in that case. The CLI prints the
-request for IT (`ulak.cli.commands_setup.app_control_lines`).
+application control refusing it (Windows errors 1260 and 4551), and
+`app_control_note(error)` is the text the command runner adds to its error
+message in that case.
 """
 
 from __future__ import annotations
@@ -45,7 +44,7 @@ import sys
 import time
 from collections.abc import Callable
 
-# Seconds between SIGTERM and SIGKILL (DESIGN.md 10.3).
+# Seconds between SIGTERM and SIGKILL.
 KILL_GRACE_S = 3.0
 _POLL_S = 0.05
 # Upper bound for taskkill itself; it normally returns within a second.
@@ -53,8 +52,8 @@ _TASKKILL_TIMEOUT_S = 30.0
 
 # Windows error codes of a CreateProcess that application control refused.
 # 1260 is ERROR_ACCESS_DISABLED_BY_POLICY, "This program is blocked by group
-# policy. For more information, contact your system administrator."
-# (docs/verified-facts.md). Assumption: AppLocker and Software Restriction
+# policy. For more information, contact your system administrator.".
+# Assumption: AppLocker and Software Restriction
 # Policies refuse a program with 1260; not observed on a managed laptop.
 # Assumption: 4551, ERROR_SYSTEM_INTEGRITY_POLICY_VIOLATION, is what App
 # Control for Business (WDAC) gives; not observed on a managed laptop.
@@ -66,7 +65,7 @@ def app_control_code(error: BaseException) -> int | None:
 
     Read from the `winerror` attribute only, never from the message, which
     is in the language of Windows. ulak's own errors for a failed start
-    (`ClipboardError`, `CommandStartError`) carry the attribute as well.
+    (`CommandStartError`) carry the attribute as well.
     """
     code = getattr(error, "winerror", None)
     if isinstance(code, int) and not isinstance(code, bool) and code in APP_CONTROL_WINERRORS:
@@ -80,8 +79,8 @@ def app_control_note(error: BaseException) -> str:
     if code is None:
         return ""
     return (
-        f" (Windows error {code}: application control blocks this program; the request "
-        'for IT is in docs/install-windows.md, "Application control blocks a program")'
+        f" (Windows error {code}: application control blocks this program; "
+        "your IT department can allow it)"
     )
 
 

@@ -1,0 +1,16 @@
+{
+  "actions": [
+    {
+      "type": "EditFile",
+      "path": "src/app/client.py",
+      "hunks": [
+        {
+          "search": "    response = session.get(url)",
+          "replace": "    response = session.get(url, timeout=settings.get(\"timeout\"))"
+        }
+      ]
+    },
+    {"type": "RunCommand", "command": "python -m unittest tests.test_client"}
+  ],
+  "problems": ["missing_end"]
+}

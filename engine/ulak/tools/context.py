@@ -1,9 +1,9 @@
-"""ToolContext: everything a verb handler may use (DESIGN.md section 5.4).
+"""ToolContext: everything a verb handler may use.
 
 Handlers never print. This module defines no SPEC, so tool discovery skips it.
 
 The command runner writes `run-<k>.txt` into the directory of the turn whose
-reply is being applied (DESIGN.md 10.3), and that directory changes every
+reply is being applied, and that directory changes every
 turn. The context therefore keeps one runner per turn: the composition root
 builds a context once with `make_runner`, and the step machine calls
 `for_turn(turn_id)` before it applies a reply, which returns a copy whose
@@ -14,7 +14,7 @@ through it), `result` (an ActionResult with summary and detail redacted),
 `withhold_blocked`, `repository_files` (the file list for close-path
 suggestions) and `with_close_paths`.
 
-Block mode (`[redact] mode = "block"`, ADR 0011) forbids even placeholders
+Block mode (`[redact] mode = "block"`) forbids even placeholders
 in what is sent. A handler's text that held a detected secret would reach
 the builder as placeholders only, which the builder's own redaction no
 longer counts as hits, so the builder could not block it. `redact` and
@@ -61,7 +61,7 @@ __all__ = [
 # so `[redact] allow_paths` never exempts a result (as runner.OUTPUT_ORIGIN).
 RESULT_ORIGIN = "/<tool result>"
 
-# How many close paths a refusal lists (DESIGN.md section 7.2).
+# How many close paths a refusal lists.
 CLOSE_PATHS = 3
 
 # What a summary or detail becomes in block mode when it holds a secret.
@@ -83,7 +83,6 @@ class ToolContext:
     ledger: Ledger
     git: GitInfo | None
     confirm: Callable[[str], bool | None]  # None = non-interactive (cannot ask)
-    dry_run: bool
 
     def for_turn(self, turn_id: str) -> ToolContext:
         """A copy whose runner writes its output files into `turns/<turn_id>/`.
@@ -100,7 +99,6 @@ class ToolContext:
             old.timeout_s,
             old.env_overrides,
             old.env_passthrough,
-            old.drop_env_var,
             self.session.dir / TURNS_DIR / turn_id,
             old.redactor,
             output_max_chars=old.output_max_chars,
@@ -120,7 +118,7 @@ class ToolContext:
 
         A known placeholder is one the redactor's session map can restore:
         it stands for a detected secret, which block mode must not send even
-        as a placeholder (ADR 0011). Outside block mode `text` is returned
+        as a placeholder. Outside block mode `text` is returned
         unchanged.
         """
         redactor = self.redactor
@@ -179,13 +177,8 @@ def make_runner(
     config: Config,
     redactor: Redactor,
     output_dir: Path,
-    *,
-    drop_env_var: str | None = None,
 ) -> CommandRunner:
-    """The command runner of DESIGN.md 10.3 from `[commands]`.
-
-    `drop_env_var` is the active backend's `api_key_env`, removed from the
-    child environment.
+    """The command runner from `[commands]`.
     """
     commands = config.commands
     return CommandRunner(
@@ -194,7 +187,6 @@ def make_runner(
         float(commands.timeout),
         commands.env,
         commands.env_passthrough,
-        drop_env_var,
         output_dir,
         redactor,
         output_max_chars=commands.output_max_chars,
@@ -203,7 +195,7 @@ def make_runner(
 
 
 def with_close_paths(message: str, wanted: str, paths: Sequence[str]) -> str:
-    """`message` plus the three paths closest to `wanted` (DESIGN.md 7.2).
+    """`message` plus the three paths closest to `wanted`.
 
     The same wording as the applier's refusals.
     """

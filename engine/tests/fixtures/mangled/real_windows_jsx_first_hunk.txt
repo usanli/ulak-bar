@@ -1,0 +1,18 @@
+@@ REPLY t1
+
+@@ EDIT components/Banner.tsx
+@@ SEARCH
+            {content.banner.mainAction.href}] focus-visible:outline-none focus-visible:ring-[3px]"
+            >
+@@ REPLACE
+            {content.banner.mainAction.href}] focus-visible:outline-none focus-visible:ring-[3px]"
+            >
+@@ SEARCH
+              </svg>
+            </Link>
+            {content.banner.sideAction.href}</svg>
+            </Link>
+
+            <Link
+              href={content.banner.sideAction.href}
+@@ END

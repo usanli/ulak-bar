@@ -1,15 +1,15 @@
-"""Session store: state, event log, turn files and snapshots (DESIGN.md section 12).
+"""Session store: state, event log, turn files and snapshots.
 
 A session is the directory `.ulak/sessions/<id>/` under the project root:
 
-    state.json           SessionState (DESIGN 6.1), written atomically
+    state.json           SessionState, written atomically
     events.jsonl         one JSON object per line, append-only
     turns/t<N>/          request, parts, reply, command output, diffs
     objects/<sha256>     content-addressed snapshots of file bytes
     redaction-map.json   placeholder map, deleted when the session finishes
 
-The store does not redact. Callers pass text that is already redacted
-(DESIGN 11.5); only `objects/` and the redaction map hold clear text.
+The store does not redact. Callers pass text that is already redacted;
+only `objects/` and the redaction map hold clear text.
 """
 
 from __future__ import annotations
@@ -24,26 +24,25 @@ import secrets
 import shutil
 import types
 import typing
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, TypeAlias
 
-from ulak.backends.base import Submission
 from ulak.core.types import (
     Action,
     ActionBase,
     ActionResult,
     LedgerEntry,
     Mode,
+    Submission,
     UlakError,
-    Usage,
 )
 from ulak.platform import fileops
 
 StateName: TypeAlias = Literal[
-    "NEW", "AWAITING_REPLY", "APPLIED", "NEEDS_USER", "IDLE", "DONE", "STOPPED"
+    "NEW", "AWAITING_REPLY", "APPLIED", "IDLE", "DONE", "STOPPED"
 ]
 
 FINISHED_STATES: frozenset[str] = frozenset({"DONE", "STOPPED"})
@@ -77,41 +76,12 @@ _ACTION_TYPES: Mapping[str, type[ActionBase]] = types.MappingProxyType(
     {cls.__name__: cls for cls in typing.get_args(Action)}
 )
 
-# The action types a caller may add when it decodes: the plugin action types
-# of the active tool registry (DESIGN.md 17.2), by class name.
-ActionTypes: TypeAlias = Mapping[str, type]
-
-
-def _known_types(extra: ActionTypes | None) -> Mapping[str, type[ActionBase]]:
-    """The built-in action types plus `extra`; raises UlakError on a conflict.
-
-    The JSON tag of an action is its class name, so every key of `extra`
-    must be the name of its class, every class an ActionBase dataclass, and
-    no name may stand for two classes (a plugin class named like a built-in
-    one would decode as the built-in one).
-    """
-    if not extra:
-        return _ACTION_TYPES
-    known: dict[str, type[ActionBase]] = dict(_ACTION_TYPES)
-    for name, cls in extra.items():
-        if not (
-            isinstance(cls, type) and issubclass(cls, ActionBase) and dataclasses.is_dataclass(cls)
-        ):
-            raise UlakError(f"action type {name!r} is not an action dataclass")
-        if cls.__name__ != name:
-            raise UlakError(f"action type {cls.__name__} is listed under the name {name!r}")
-        if known.get(name, cls) is not cls:
-            raise UlakError(f"action type name {name} is used by two different classes")
-        known[name] = cls
-    return known
-
-
 BaselineChange: TypeAlias = Literal["modified", "added", "deleted"]
 
 
 @dataclass(frozen=True)
 class BaselineFile:
-    """One file that differed from git HEAD when the session started (decision 0028)."""
+    """One file that differed from git HEAD when the session started."""
 
     path: str  # relative to the root, forward slashes
     # SHA-256 of the bytes on disk at the start; None for a deleted file and
@@ -136,7 +106,7 @@ class Baseline:
 
 @dataclass(frozen=True)
 class RefusedBlock:
-    """A block the last consumed reply had refused (decision 0031).
+    """A block the last consumed reply had refused.
 
     The identity of a block is its verb, its path and the reason it was
     refused: the parse problem kind, or the reason of a refused write (a
@@ -164,44 +134,26 @@ class SessionState:
     turns_total: int
     max_iterations: int
     max_turns: int
-    pending_question: str | None  # ASK text, when NEEDS_USER
-    pending_results: list[ActionResult]  # results to include in the next request
+    pending_results: list[ActionResult]  # for the next text
     ledger: dict[str, LedgerEntry]
-    chat_turns: int  # turns in the current chat (relay and Chat API)
-    dry_run: bool  # session default; go/apply/watch may override per invocation
+    chat_turns: int  # turns in the current chat
     consumed_reply_hashes: list[str]
     session_allow: list[str]  # commands approved with "a" for the rest of the session
     last_check_passed: bool | None
-    usage_total: Usage
-    # Files pinned with `--pin` for the whole session, after `[context]
-    # pinned` (priority 0). A state.json without the key loads as [].
-    pinned: list[str] = field(default_factory=list)
-    # Conversation sessions (the interactive shell, ADR 0029). A state.json
-    # without these keys loads as a plain session.
-    conversation: bool = False  # DONE and the limits lead to IDLE, not DONE or STOPPED
-    user_message: str | None = None  # the current user message after the first (redacted)
+    user_message: str | None = None  # the current message after the first (redacted)
     message_pending: bool = False  # user_message has not gone out in a request yet
     iteration_base: int = 0  # `iteration` when the current user message started
     turns_base: int = 0  # `turns_total` when the current user message started
     chat_mode: Mode | None = None  # the mode the current chat was last told
-    # The files that differed from git HEAD when the session started
-    # (decision 0028). None: not recorded (a session from before the
+    # The files that differed from git HEAD when the session started.
+    # None: not recorded (a session from before the
     # baseline, or one created without it); a state.json without the key
     # loads as None.
     baseline: Baseline | None = None
     # The refused blocks of the last consumed reply, with the number of
-    # replies in a row that refused each (decision 0031). A state.json
+    # replies in a row that refused each. A state.json
     # without the key loads as [].
     refused_blocks: list[RefusedBlock] = field(default_factory=list)
-    # Images of the user's message not sent yet: file names under the
-    # session's `images/` folder (ADR 0034). A state.json without the key
-    # loads as [].
-    pending_images: list[str] = field(default_factory=list)
-    # G5: what the next request tells the model after the user rewound the
-    # conversation (`StepMachine.rewind`); None otherwise. A state.json
-    # without the key loads as None.
-    rewind_note: str | None = None
-
     def to_json(self) -> dict[str, Any]:
         """A JSON-ready dict; actions carry a "type" tag with their class name."""
         result = _to_jsonable(self)
@@ -209,22 +161,46 @@ class SessionState:
         return result
 
     @classmethod
-    def from_json(
-        cls, data: Mapping[str, Any], *, action_types: ActionTypes | None = None
-    ) -> SessionState:
-        """Rebuild the state from `to_json` output; raises UlakError on bad data.
-
-        `action_types` adds action types to the built-in ones by class name
-        (the plugin tools of the active registry); an action whose tag is
-        in neither is bad data.
-        """
-        kinds = _known_types(action_types)
+    def from_json(cls, data: Mapping[str, Any]) -> SessionState:
+        """Rebuild the state from `to_json` output; raises UlakError on bad data."""
         try:
-            state = _decode(data, cls, "state", kinds)
+            state = _decode(_current(data), cls, "state")
         except _DecodeError as exc:
             raise UlakError(f"invalid session state: {exc}") from None
         assert isinstance(state, SessionState)
         return state
+
+
+# What sessions of earlier versions stored and this one has no use for.
+_RETIRED = frozenset(
+    {
+        "pending_question", "dry_run", "usage_total", "pinned", "conversation",
+        "pending_images", "rewind_note",
+    }
+)  # fmt: skip
+
+
+def _current(data: Mapping[str, Any]) -> dict[str, Any]:
+    """A stored state in this version's form."""
+    state = {key: value for key, value in data.items() if key not in _RETIRED}
+    if state.get("state") == "NEEDS_USER":
+        # The question went out with the reply; the next text is due.
+        state["state"] = "APPLIED"
+    results = state.get("pending_results")
+    if isinstance(results, list):
+        state["pending_results"] = [r for r in results if not _retired_result(r)]
+        for result in state["pending_results"]:
+            if isinstance(result, dict) and isinstance(result.get("action"), dict):
+                result["action"].pop("call_id", None)
+    submission = state.get("submission")
+    if isinstance(submission, dict):
+        state["submission"] = {k: v for k, v in submission.items() if k != "extra"}
+    return state
+
+
+def _retired_result(result: Any) -> bool:
+    action = result.get("action") if isinstance(result, dict) else None
+    return isinstance(action, dict) and action.get(_ACTION_TAG) in ("AskUser", "PlanText")
 
 
 @dataclass(frozen=True)
@@ -234,27 +210,6 @@ class SessionSummary:
     mode: Mode
     state: StateName
     turn: int
-
-
-def action_to_json(action: Action) -> dict[str, Any]:
-    """An action as a JSON-ready dict with a "type" tag, e.g. {"type": "EditFile", ...}."""
-    result = _to_jsonable(action)
-    assert isinstance(result, dict)
-    return result
-
-
-def action_from_json(data: Mapping[str, Any], *, action_types: ActionTypes | None = None) -> Action:
-    """Rebuild an action from `action_to_json` output; raises UlakError on bad data.
-
-    `action_types` adds action types by class name, as in
-    `SessionState.from_json`.
-    """
-    kinds = _known_types(action_types)
-    try:
-        action = _decode_action(data, "action", kinds)
-    except _DecodeError as exc:
-        raise UlakError(f"invalid action: {exc}") from None
-    return typing.cast(Action, action)
 
 
 class Session:
@@ -292,18 +247,12 @@ class Session:
         task: str,
         max_iterations: int,
         max_turns: int,
-        dry_run: bool,
         now: datetime | None = None,
-        pinned: Sequence[str] = (),
-        conversation: bool = False,
     ) -> Session:
         """Create the session directory, write state.json and log `session_created`.
 
         Also creates `.ulak/.gitignore` with `*` when it is missing. A naive
-        `now` is taken as UTC. `pinned` (from `--pin`, repeats dropped) is
-        kept in the state for the whole session. `conversation` makes a
-        conversation session (the interactive shell, ADR 0029): the model
-        finishing a message leads to IDLE instead of DONE.
+        `now` is taken as UTC.
         """
         created = _as_utc(now) if now is not None else _utc_now()
         ensure_ulak_dir(root)
@@ -321,9 +270,6 @@ class Session:
                 task=task,
                 max_iterations=max_iterations,
                 max_turns=max_turns,
-                dry_run=dry_run,
-                pinned=list(dict.fromkeys(pinned)),
-                conversation=conversation,
             )
         except BaseException:
             # Leave no half-made session behind: list_sessions would skip it
@@ -343,9 +289,6 @@ class Session:
         task: str,
         max_iterations: int,
         max_turns: int,
-        dry_run: bool,
-        pinned: list[str],
-        conversation: bool,
     ) -> Session:
         session_dir = sessions_dir(root) / session_id
         (session_dir / TURNS_DIR).mkdir()
@@ -362,45 +305,31 @@ class Session:
             turns_total=0,
             max_iterations=max_iterations,
             max_turns=max_turns,
-            pending_question=None,
             pending_results=[],
             ledger={},
             chat_turns=0,
-            dry_run=dry_run,
             consumed_reply_hashes=[],
             session_allow=[],
             last_check_passed=None,
-            usage_total=Usage(),
-            pinned=pinned,
-            conversation=conversation,
         )
         session = cls(root, session_id, state)
         session.save_state()
         fields: dict[str, Any] = {
             "mode": mode,
             "backend": backend,
-            "dry_run": dry_run,
             "max_iterations": max_iterations,
             "max_turns": max_turns,
         }
-        if conversation:
-            fields["conversation"] = True
         session._append_event_at(created, "session_created", fields)
         return session
 
     @classmethod
-    def load(
-        cls, root: Path, session_id: str, *, action_types: ActionTypes | None = None
-    ) -> Session:
-        """Load a session by id; raises UlakError when it is missing or unreadable.
-
-        `action_types`: the plugin action types of the active tool registry,
-        so that results of plugin verbs in state.json can be read.
-        """
+    def load(cls, root: Path, session_id: str) -> Session:
+        """Load a session by id; raises UlakError when it is missing or unreadable."""
         if not _ID_RE.fullmatch(session_id):
             raise UlakError(f"not a session id: {session_id!r}")
         session_dir = sessions_dir(root) / session_id
-        state = _read_state(session_dir / STATE_FILE, session_id, action_types)
+        state = _read_state(session_dir / STATE_FILE, session_id)
         if state.session_id != session_id:
             raise UlakError(
                 f"session {session_id}: state.json names a different session ({state.session_id})"
@@ -408,15 +337,12 @@ class Session:
         return cls(root, session_id, state)
 
     @classmethod
-    def list_sessions(
-        cls, root: Path, *, action_types: ActionTypes | None = None
-    ) -> list[SessionSummary]:
+    def list_sessions(cls, root: Path) -> list[SessionSummary]:
         """Every readable session, newest first.
 
         Entries whose name is not a session id (including an impossible
         date) are ignored, and so are sessions whose state.json is missing
-        or unreadable (a state holding a plugin action whose type is not in
-        `action_types` is unreadable). Sessions created in the same second
+        or unreadable. Sessions created in the same second
         are ordered by their suffix, which `create` makes increase with
         creation order.
         """
@@ -434,7 +360,7 @@ class Session:
             except ValueError:
                 continue
             try:
-                state = _read_state(entry / STATE_FILE, entry.name, action_types)
+                state = _read_state(entry / STATE_FILE, entry.name)
             except UlakError:
                 continue
             summaries.append(
@@ -449,36 +375,12 @@ class Session:
         summaries.sort(key=lambda s: (s.created, s.id), reverse=True)
         return summaries
 
-    @classmethod
-    def latest_unfinished(
-        cls, root: Path, *, action_types: ActionTypes | None = None
-    ) -> Session | None:
-        """The newest session not in DONE or STOPPED, or None (IDLE counts as unfinished)."""
-        for summary in cls.list_sessions(root, action_types=action_types):
-            if summary.state not in FINISHED_STATES:
-                return cls.load(root, summary.id, action_types=action_types)
-        return None
-
     # State
 
     def save_state(self) -> None:
         """Write state.json atomically through fileops."""
         data = _json_utf8(self.state.to_json(), indent=2)
         fileops.atomic_write_bytes(self.dir / STATE_FILE, data + b"\n")
-
-    def finish(self, state: Literal["DONE", "STOPPED"]) -> None:
-        """Set the final state, save it, then delete redaction-map.json if present.
-
-        The state is saved first: if the process dies in between, the map
-        is left behind for `ulak redact purge` rather than lost while the
-        session could still need it.
-        """
-        self.state.state = state
-        self.save_state()
-        try:
-            self.redaction_map_path.unlink()
-        except FileNotFoundError:
-            pass
 
     @property
     def redaction_map_path(self) -> Path:
@@ -664,9 +566,7 @@ def _claim_id(base: Path, created: datetime) -> str:
 # state.json and events.jsonl
 
 
-def _read_state(
-    path: Path, session_id: str, action_types: ActionTypes | None = None
-) -> SessionState:
+def _read_state(path: Path, session_id: str) -> SessionState:
     try:
         raw = path.read_bytes()
     except FileNotFoundError:
@@ -680,7 +580,7 @@ def _read_state(
     if not isinstance(data, dict):
         raise UlakError(f"session {session_id}: state.json is not a JSON object")
     try:
-        return SessionState.from_json(data, action_types=action_types)
+        return SessionState.from_json(data)
     except UlakError as exc:
         raise UlakError(f"session {session_id}: {exc}") from None
 
@@ -826,7 +726,7 @@ def _hints(cls: type) -> dict[str, Any]:
     return typing.get_type_hints(cls)
 
 
-def _decode(value: Any, hint: Any, where: str, kinds: Mapping[str, type[ActionBase]]) -> Any:
+def _decode(value: Any, hint: Any, where: str) -> Any:
     if hint is Any:
         return value
     if hint is None or hint is type(None):
@@ -836,7 +736,7 @@ def _decode(value: Any, hint: Any, where: str, kinds: Mapping[str, type[ActionBa
     origin = typing.get_origin(hint)
     args = typing.get_args(hint)
     if origin is typing.Union or origin is types.UnionType:
-        return _decode_union(value, args, where, kinds)
+        return _decode_union(value, args, where)
     if origin is Literal:
         if not any(type(value) is type(arg) and value == arg for arg in args):
             raise _DecodeError(f"{where}: {value!r} is not one of {list(args)}")
@@ -846,30 +746,28 @@ def _decode(value: Any, hint: Any, where: str, kinds: Mapping[str, type[ActionBa
             raise _DecodeError(f"{where}: expected a list")
         if len(args) == 2 and args[1] is Ellipsis:
             return tuple(
-                _decode(item, args[0], f"{where}[{i}]", kinds) for i, item in enumerate(value)
+                _decode(item, args[0], f"{where}[{i}]") for i, item in enumerate(value)
             )
         if len(value) != len(args):
             raise _DecodeError(f"{where}: expected {len(args)} items")
         return tuple(
-            _decode(item, a, f"{where}[{i}]", kinds) for i, (item, a) in enumerate(zip(value, args))
+            _decode(item, a, f"{where}[{i}]") for i, (item, a) in enumerate(zip(value, args))
         )
     if origin is list:
         if not isinstance(value, list):
             raise _DecodeError(f"{where}: expected a list")
-        return [_decode(item, args[0], f"{where}[{i}]", kinds) for i, item in enumerate(value)]
+        return [_decode(item, args[0], f"{where}[{i}]") for i, item in enumerate(value)]
     if origin in (dict, Mapping):
         if not isinstance(value, dict):
             raise _DecodeError(f"{where}: expected an object")
         return {
-            _decode(k, args[0], f"{where} key", kinds): _decode(
-                v, args[1], f"{where}[{k!r}]", kinds
-            )
+            _decode(k, args[0], f"{where} key"): _decode(v, args[1], f"{where}[{k!r}]")
             for k, v in value.items()
         }
     if isinstance(hint, type) and dataclasses.is_dataclass(hint):
         if issubclass(hint, ActionBase):
-            return _decode_action(value, where, kinds)
-        return _decode_dataclass(value, hint, where, (), kinds)
+            return _decode_action(value, where)
+        return _decode_dataclass(value, hint, where, ())
     if hint is bool:
         if not isinstance(value, bool):
             raise _DecodeError(f"{where}: expected a boolean")
@@ -890,34 +788,34 @@ def _decode(value: Any, hint: Any, where: str, kinds: Mapping[str, type[ActionBa
 
 
 def _decode_union(
-    value: Any, args: tuple[Any, ...], where: str, kinds: Mapping[str, type[ActionBase]]
+    value: Any, args: tuple[Any, ...], where: str
 ) -> Any:
     if value is None and type(None) in args:
         return None
     options = [a for a in args if a is not type(None)]
     if all(isinstance(a, type) and issubclass(a, ActionBase) for a in options):
-        return _decode_action(value, where, kinds)
+        return _decode_action(value, where)
     if len(options) == 1:
-        return _decode(value, options[0], where, kinds)
+        return _decode(value, options[0], where)
     errors = []
     for option in options:
         try:
-            return _decode(value, option, where, kinds)
+            return _decode(value, option, where)
         except _DecodeError as exc:
             errors.append(str(exc))
     raise _DecodeError("; ".join(errors))
 
 
-def _decode_action(value: Any, where: str, kinds: Mapping[str, type[ActionBase]]) -> ActionBase:
+def _decode_action(value: Any, where: str) -> ActionBase:
     if not isinstance(value, Mapping):
         raise _DecodeError(f"{where}: expected an object")
     tag = value.get(_ACTION_TAG)
     if not isinstance(tag, str):
         raise _DecodeError(f"{where}: missing action type")
-    cls = kinds.get(tag)
+    cls = _ACTION_TYPES.get(tag)
     if cls is None:
         raise _DecodeError(f"{where}: unknown action type {tag!r}")
-    result = _decode_dataclass(value, cls, where, (_ACTION_TAG,), kinds)
+    result = _decode_dataclass(value, cls, where, (_ACTION_TAG,))
     assert isinstance(result, ActionBase)
     return result
 
@@ -927,7 +825,6 @@ def _decode_dataclass(
     cls: type,
     where: str,
     skip: tuple[str, ...],
-    kinds: Mapping[str, type[ActionBase]],
 ) -> Any:
     if not isinstance(value, Mapping):
         raise _DecodeError(f"{where}: expected an object")
@@ -942,13 +839,12 @@ def _decode_dataclass(
             if f.default is dataclasses.MISSING and f.default_factory is dataclasses.MISSING:
                 raise _DecodeError(f"{where}: missing field {name}")
             continue
-        kwargs[name] = _decode(value[name], hints[name], f"{where}.{name}", kinds)
+        kwargs[name] = _decode(value[name], hints[name], f"{where}.{name}")
     return cls(**kwargs)
 
 
 __all__ = [
     "FINISHED_STATES",
-    "ActionTypes",
     "Baseline",
     "BaselineChange",
     "BaselineFile",
@@ -957,8 +853,6 @@ __all__ = [
     "SessionState",
     "SessionSummary",
     "StateName",
-    "action_from_json",
-    "action_to_json",
     "ensure_ulak_dir",
     "sessions_dir",
     "ulak_dir",

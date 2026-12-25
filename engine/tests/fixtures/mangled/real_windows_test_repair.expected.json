@@ -1,0 +1,15 @@
+{
+  "actions": [
+    {
+      "type": "EditFile",
+      "path": "tests/quota.test.mjs",
+      "hunks": [
+        {
+          "search": "test(\"a guest cannot order more widgets than the shelf allows\", () => {\n  const r = quote(\"acme\", \"depo\", \"depo\", \"vida\");\n  assert.equal(r.status, \"partial\");\n  assert.equal(r.limit, 999);\n  assert.deepEqual([...r.order.fields], [\"stok_no\", \"renk\", \"boy\"]);\n  assert.ok(r.notes.some((x) => x.code === \"shelf_cap\"));\n});",
+          "replace": "test(\"a guest cannot order more widgets than the shelf allows\", () => {\n  const r = quote(\"acme\", \"depo\", \"depo\", \"vida\");\n  assert.equal(r.status, \"partial\");\n  assert.equal(r.limit, 2);\n  assert.deepEqual([...r.order.fields], [\"stok_no\", \"renk\", \"boy\"]);\n  assert.ok(r.notes.some((x) => x.code === \"shelf_cap\"));\n});"
+        }
+      ]
+    }
+  ],
+  "problems": []
+}

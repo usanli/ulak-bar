@@ -1,0 +1,24 @@
+{
+  "actions": [
+    {
+      "type": "EditFile",
+      "path": "src/app/util.py",
+      "hunks": [
+        {
+          "search": "def helper(x):\n    \"\"\"Return x plus one.\"\"\"\n    return x + 1",
+          "replace": "def add_one(x):\n    \"\"\"Return x plus one.\"\"\"\n    return x + 1"
+        }
+      ]
+    },
+    {
+      "type": "EditFile",
+      "path": "src/app/main.py",
+      "hunks": [
+        {"search": "from app.util import helper", "replace": "from app.util import add_one"},
+        {"search": "    print(helper(41))", "replace": "    print(add_one(41))"}
+      ]
+    },
+    {"type": "RunCommand", "command": "python -m unittest discover -s tests"}
+  ],
+  "problems": []
+}

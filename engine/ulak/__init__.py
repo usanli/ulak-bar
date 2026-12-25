@@ -15,7 +15,7 @@ def python_too_old(
 
     Checked by `python -m ulak` and by the archive's `__main__.py` before
     anything else is imported, so that Python 3.9 or 3.10 print this line
-    instead of an ImportError traceback (M1.F audit). This module itself
+    instead of an ImportError traceback. This module itself
     must stay importable by such interpreters: no syntax newer than 3.7.
     """
     found = tuple(sys.version_info[:3]) if version is None else tuple(version)

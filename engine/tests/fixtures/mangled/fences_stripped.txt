@@ -1,0 +1,31 @@
+@@ REPLY t3
+I renamed the helper and updated its only caller.
+
+Plain Text
+@@ EDIT src/app/util.py
+@@ SEARCH
+def helper(x):
+    """Return x plus one."""
+    return x + 1
+@@ REPLACE
+def add_one(x):
+    """Return x plus one."""
+    return x + 1
+@@ END
+
+Plain Text
+@@ EDIT src/app/main.py
+@@ SEARCH
+from app.util import helper
+@@ REPLACE
+from app.util import add_one
+@@ SEARCH
+    print(helper(41))
+@@ REPLACE
+    print(add_one(41))
+@@ END
+
+Then run the tests:
+
+Plain Text
+@@ RUN python -m unittest discover -s tests

@@ -1,7 +1,7 @@
-"""Path policy (DESIGN.md sections 7.2 and 11.1), command policy (10.2),
+"""Path policy, command policy (10.2),
 mode policy (6.4) and the Policies bundle (5.4).
 
-Every path a model names, and every path the context builder reads, goes
+Every path a model names, and every path the text builder reads, goes
 through `PathPolicy.resolve`, which applies the rules of section 11.1 in
 order and raises `PolicyRefusal` with the rule name on the first failure.
 `match_secret_pattern` is the one matcher for the never-send file list of
@@ -10,10 +10,10 @@ section 11.5; the redactor and the ignore rules use it as well.
 Every command the model asks to run goes through `CommandPolicy.decide`
 (decisions 0012 and 0026), which answers "allow", "confirm" or "deny". The
 policy never answers a confirmation: the step machine asks the user, or,
-with `[commands] approval = "auto"`, answers yes itself (decision 0026).
+with `[commands] approval = "auto"`, answers yes itself.
 
 Every action of a reply goes through `ModePolicy.allowed` before its
-handler runs; the verb's `ToolSpec.modes` decide (DESIGN.md 6.4).
+handler runs; the verb's `ToolSpec.modes` decide.
 """
 
 from __future__ import annotations
@@ -75,7 +75,7 @@ class Policies:
 
 
 def _range_hint(text: str) -> str:
-    """For `path:10-20` or `path:12`, how READ takes a line range (docs/protocol.md 1.2)."""
+    """For `path:10-20` or `path:12`, how READ takes a line range."""
     path, _, lines = text.rpartition(":")
     found = _LINE_SUFFIX.fullmatch(lines)
     if not path or found is None:
@@ -169,7 +169,7 @@ def _secret_regex(pattern: str) -> re.Pattern[str] | None:
 def match_secret_pattern(rel: str, patterns: Sequence[str]) -> str | None:
     """The first never-send pattern that matches `rel`, or None.
 
-    Matching follows DESIGN 11.5 and is case-insensitive throughout. A
+    Matching is case-insensitive throughout. A
     pattern without `/` is matched against the final segment (`.env`,
     `*.pem`). A pattern with `/` is matched against the whole path or a
     suffix that starts at a segment boundary, so `.kube/config` matches
@@ -196,7 +196,7 @@ def _secret_screen(patterns: tuple[str, ...]) -> Callable[[str], object] | None:
     """One full match for all of `patterns`, or None to test them one by one.
 
     Most paths match no never-send pattern; joining the patterns as
-    alternatives answers that in one call (PLAN.md task M4.4). A path the
+    alternatives answers that in one call. A path the
     joined expression matches is tested pattern by pattern, so the first
     matching pattern is still the one returned. Any failure to build the
     joined expression leaves the loop to decide, as before.
@@ -325,7 +325,7 @@ def _exists_is_file(path: Path) -> tuple[bool, bool]:
 
 
 class PathPolicy:
-    """The path sandbox of DESIGN 11.1 for one repository root."""
+    """The path sandbox for one repository root."""
 
     def __init__(
         self, root: Path, protected: Sequence[str], secret_patterns: Sequence[str]
@@ -347,7 +347,7 @@ class PathPolicy:
         self._protected_keys = tuple(keys)
 
     def resolve(self, raw: str, *, for_write: bool = False) -> ResolvedPath:
-        """Apply the rules of DESIGN 11.1 in order; raise PolicyRefusal on the first failure."""
+        """Apply the rules in order; raise PolicyRefusal on the first failure."""
         rel, segments, shown = self._lexical(raw)
         # 9. inside_root
         target = self._inside_root(segments, shown, for_write)
@@ -376,8 +376,7 @@ class PathPolicy:
         segments equal the given ones; every other rule of `resolve` is
         applied as there, in the same order, and the same refusal is
         raised. The file system is not asked: the caller vouches for the
-        listing, and anything it reads must still go through `resolve`
-        (PLAN.md task M4.4, docs/plan-deviations.md P1).
+        listing, and anything it reads must still go through `resolve`.
         """
         rel, segments, shown = self._lexical(raw)
         # Rule 12 needs no second check: the resolved path is the real root
@@ -532,7 +531,7 @@ class PathPolicy:
         return None
 
 
-# Command policy (DESIGN 10.2, decision 0012)
+# Command policy
 
 CommandDecision: TypeAlias = Literal["allow", "confirm", "deny"]
 
@@ -541,8 +540,8 @@ CommandDecision: TypeAlias = Literal["allow", "confirm", "deny"]
 # allowed for the session.
 ALWAYS_ASKS = "always asks"
 
-# Entries of the always-confirm list that approval "most" does not ask about
-# (ADR 0049): installing packages and running the project's own scripts,
+# Entries of the always-confirm list that approval "most" does not ask about:
+# installing packages and running the project's own scripts,
 # which is everyday work. A command with the word `publish` still asks.
 EVERYDAY = frozenset(
     {
@@ -579,7 +578,7 @@ EVERYDAY = frozenset(
     }
 )
 
-# The always-confirm list of DESIGN 10.2: (entry, reason). An entry of one
+# The always-confirm list: (entry, reason). An entry of one
 # word is matched against the command name of every token; an entry of
 # several words is a phrase (see `_CommandIndex.phrase_in`). `[commands] always_confirm`
 # adds entries; nothing removes one.
@@ -688,7 +687,7 @@ BUILTIN_ALWAYS_CONFIRM: tuple[tuple[str, str], ...] = (
     ("git unpack-file", "writes the contents of an object to a file"),
     ("git range-diff", "prints the patches of two commit ranges"),
     ("git difftool", "runs a configured external program on file contents"),
-    # Found in the review of decision 0026: more forms with the effect of an
+    # More forms with the effect of an
     # entry above, and git commands that run a program the model can write.
     # `npm start`, `restart` and `stop` run one fixed script each, like
     # `npm test`, and are not listed.
@@ -708,7 +707,7 @@ BUILTIN_ALWAYS_CONFIRM: tuple[tuple[str, str], ...] = (
     ("git config", "can set programs that later git commands run (core.fsmonitor, alias.*)"),
     ("git mergetool", "runs a configured external program on file contents"),
     ("git send-email", "sends commits as patches by mail"),
-    # Measured against npm 10.0.0 to 11.21.1 on 2026-10-26 (decision 0026):
+    # Measured against npm 10.0.0 to 11.21.1 on 2026-10-26:
     # the alias `u` of update (npm 11.13.0), `stage` (11.15.0: its publish
     # and approve subcommands publish a package) and the commands that write
     # package.json allowScripts, which decides whose install scripts later
@@ -719,7 +718,7 @@ BUILTIN_ALWAYS_CONFIRM: tuple[tuple[str, str], ...] = (
     ("npm approve-scripts", "lets later installs run a dependency's install scripts"),
     ("npm deny-scripts", "changes which install scripts later installs run"),
     ("npm install-scripts", "changes which install scripts later installs run"),
-    # Measured against npm 12.0.0 to 12.2.1 on 2026-10-26 (decision 0026):
+    # Measured against npm 12.0.0 to 12.2.1 on 2026-10-26:
     # `patch` (npm 12), and the commands that change state on the registry
     # or in the registry account. Each entry is the whole command, so its
     # read-only subcommands (`dist-tag ls`, `token list`, `profile get`)
@@ -763,8 +762,8 @@ BUILTIN_ALWAYS_CONFIRM: tuple[tuple[str, str], ...] = (
     ("npm set", "writes the npm config, as npm config set does"),
 )
 
-# Arguments that make any git command "confirm" even when it is allowlisted
-# (DESIGN 10.2): they print or write file contents, including history the
+# Arguments that make any git command "confirm" even when it is allowlisted:
+# they print or write file contents, including history the
 # never-send list does not cover, or run configured external programs.
 GIT_CONFIRM_ARGS: tuple[str, ...] = (
     "--output",
@@ -775,7 +774,7 @@ GIT_CONFIRM_ARGS: tuple[str, ...] = (
     "--all",
 )
 
-# The same rule for arguments with the same effect that DESIGN 10.2 does not
+# The same rule for arguments with the same effect that the list does not
 # name: other spellings that print patches (git 2.50 prints a patch for each
 # of them from `git log`), `--check` (prints every added line with a
 # whitespace error), `--diff-merges` (prints the patch of merge commits),
@@ -803,14 +802,14 @@ _GIT_CONFIRM_LONG = frozenset(
         # the program git runs for the other end of a local or ssh transport
         "--upload-pack",
         "--receive-pack",
-        # M1.F audit: the pickaxe options and --find-object list the commits
+        # The pickaxe options and --find-object list the commits
         # whose changes contain a string or an object, which tells the model
         # whether a guessed value occurs anywhere in the history.
         "--pickaxe-regex",
         "--pickaxe-all",
         "--find-object",
         # The same oracle through the counts that --stat, --shortstat and
-        # --numstat print (M1.F review): a changed line that matches the
+        # --numstat print: a changed line that matches the
         # regex of -I is not counted, and --anchored aligns the diff at a
         # line equal to its text.
         "--ignore-matching-lines",
@@ -819,7 +818,7 @@ _GIT_CONFIRM_LONG = frozenset(
 )
 # `git diff` prints the changed lines of files (the never-send list does
 # not cover them) unless one of these options limits it to names or counts
-# (decision 0026; checked with git 2.50.1). It counts only as the word
+# (checked with git 2.50.1). It counts only as the word
 # right after `diff`: there git always reads it as an option, while later
 # it can be a pathspec (after `--`) or the value of the option before it
 # (`-I --stat`, `--src-prefix --stat`), and git then prints the patch.
@@ -851,8 +850,8 @@ _GIT_DIFF_NEGATIONS = ("--no-no-patch",) + tuple(
 # synonyms -u and -U<n>, -c (combined diff, or configuration before the
 # subcommand), -C (another directory before the subcommand), -L (a line
 # range of a file, printed as a patch), the pickaxe options -G and -S
-# (commits whose changes match a guessed string, M1.F audit) and -I (lines
-# that match a guessed regex are left out of the counts of --stat, M1.F
+# (commits whose changes match a guessed string) and -I (lines
+# that match a guessed regex are left out of the counts of --stat
 # review).
 _GIT_CONFIRM_SHORT = frozenset(
     [a[1] for a in GIT_CONFIRM_ARGS if len(a) == 2] + ["u", "U", "c", "C", "L", "G", "S", "I"]
@@ -886,7 +885,7 @@ _CMD_EXPANSION = re.compile(r"%[^%]*%|![^!]*!")
 # cmd.exe nor the programs it starts expand these in arguments.
 _SH_PATTERN = frozenset("*?[{}")
 
-# The one wildcard of an allow entry (decision 0026): `?` and `[` are
+# The one wildcard of an allow entry: `?` and `[` are
 # literal text. The same rule as the configuration check in
 # ulak/core/config.py.
 _ENTRY_WILDCARD = "*"
@@ -1213,7 +1212,7 @@ def _normalise_command(command: str) -> str:
 def _shell_may_rewrite(text: str) -> bool:
     """True when a shell could run `text` with words other than the ones written.
 
-    A glob allow entry never matches such a command (decision 0012): its
+    A glob allow entry never matches such a command: its
     match is made on the written text, but the shell would run the result
     of its expansions, which the always-confirm and git rules never saw.
     """
@@ -1422,7 +1421,7 @@ def _is_powershell_parameter(word: str) -> bool:
 
 
 def _word_matches(word: str, token: str) -> bool:
-    """True when `token` (as cmd.exe or sh passes it) stands for `word`, a later word of a phrase."""
+    """Whether `token`, as cmd.exe or sh passes it, stands for `word`, a later word of a phrase."""
     return any(_form_matches(word, form) for form in _forms(token))
 
 
@@ -1789,7 +1788,7 @@ def _git_diff_negation(token: str) -> bool:
 
 
 class CommandPolicy:
-    """Decides whether a model-requested command runs (DESIGN 10.2, decisions 0012, 0026).
+    """Decides whether a model-requested command runs.
 
     `decide` answers "deny" for a command with a line break (or an empty
     one), "confirm" when an always-confirm entry, a git confirm argument or
@@ -1843,7 +1842,7 @@ class CommandPolicy:
         The always-confirm list (built in plus `[commands] always_confirm`)
         or the git rule, matched exactly as `decide` matches them, on the
         text as written. `allow_entry_note` builds the mark of an allow
-        entry on it (M1.T8). None also for a command `decide` denies.
+        entry on it. None also for a command `decide` denies.
         """
         index = self._index(command)
         if index is None:
@@ -1857,7 +1856,7 @@ class CommandPolicy:
         return None
 
     def asks_in_most(self, command: str) -> bool:
-        """Whether `command` asks under approval "most" (ADR 0049).
+        """Whether `command` asks under approval "most".
 
         Every entry of the always-confirm list the command hits counts, not
         only the first: `npm install && rm -rf x` asks because of `rm`.
@@ -1880,8 +1879,7 @@ class CommandPolicy:
         the first `*` already hit the list or a git argument (more words
         never undo either). `some commands it matches still ask: <reason>`
         when only the entry text itself asks: `git diff *` also allows
-        `git diff --stat`. The trust question and `ulak config check`
-        show it (M1.T8).
+        `git diff --stat`. The trust question shows it.
         """
         reason = self.always_asks(entry)
         if reason is None:
@@ -2024,17 +2022,17 @@ def _glob_matches(pieces: Sequence[str], text: str) -> bool:
     return True
 
 
-# Mode policy (DESIGN 6.4)
+# Mode policy
 
 
 class ModePolicy:
-    """Decides whether an action may run in a mode (DESIGN.md 6.2 step 3 and 6.4).
+    """Decides whether an action may run in a mode.
 
     The verb of an action is the registry spec whose `action_type` is the
     action's exact type (a subclass is a different verb, as in the context
     builder); the action is allowed when the mode is in that spec's
     `modes`. Built-in verbs and plugin tools follow the same rule, so the
-    table of DESIGN.md 6.4 lives in the `modes` of the built-in specs. An
+    table lives in the `modes` of the built-in specs. An
     action whose type no spec in the registry has, or an unknown mode, is
     not allowed.
     """

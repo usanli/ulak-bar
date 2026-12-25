@@ -29,13 +29,9 @@ public final class Driver {
         folder = resolved
         let first = flow.open(resolved, mode, session: session)
         changed()
-        do {
-            let server = try Server(command: command, environment: environment, home: home)
-            self.server = server
-            loop = Task { [weak self] in await self?.run(server, first) }
-        } catch {
-            fail("\(error)")
-        }
+        let server = Server(command: command, environment: environment, home: home)
+        self.server = server
+        loop = Task { [weak self] in await self?.run(server, first) }
     }
 
     public func stop() {
@@ -120,7 +116,15 @@ public final class Driver {
     /// A size changed in the settings: the open session takes it over too.
     public func setSize(_ what: String, _ value: Int) {
         guard let server else { return }
-        Task { try? await server.command("limit_set", ["what": what, "value": String(value)]) }
+        Task {
+            // While a reply is carried out ulak changes nothing; it takes the size after that.
+            for _ in 0..<300 where self.server === server {
+                do { return try await server.set(what, value) } catch {
+                    guard (error as? ServerError)?.conflict == true else { return }
+                }
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
     }
 
     public func answer(_ value: String) {

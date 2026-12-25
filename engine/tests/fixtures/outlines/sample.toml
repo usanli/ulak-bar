@@ -1,0 +1,12 @@
+title = "demo"
+version = "1"
+
+[project]
+name = "x"
+version = "2"
+
+[tool.ruff.lint]
+select = ["E"]
+
+[[bin]]
+name = "a"

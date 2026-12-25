@@ -1,0 +1,16 @@
+@@ REPLY t8﻿
+The off-by-one‌ was in the pagination helper.
+
+````
+@@ EDIT src/app/pag​es.py
+@@ SEARCH
+    last = start + size - 1
+    return items[start:last]
+@@ REPLACE
+    return items[start:start + size]
+@@ END
+````
+​
+Other callers may slice the same way:
+
+​@@ FIND src/**/*.py pages\.slice‍\(

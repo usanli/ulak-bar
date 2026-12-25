@@ -1,0 +1,16 @@
+{
+  "actions": [
+    {
+      "type": "EditFile",
+      "path": "src/app/report.py",
+      "hunks": [
+        {
+          "search": "def totals(rows):\nresult = []\nfor i in range(len(rows) - 1):\nresult.append(rows[i].amount)\nreturn result",
+          "replace": "def totals(rows):\nresult = []\nfor row in rows:\nresult.append(row.amount)\nreturn result"
+        }
+      ]
+    },
+    {"type": "RunCommand", "command": "python -m unittest tests.test_report"}
+  ],
+  "problems": []
+}

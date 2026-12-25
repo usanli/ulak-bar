@@ -1,10 +1,10 @@
-"""Read-only git information through the git command line (DESIGN.md 9.6, 12.4).
+"""Read-only git information through the git command line.
 
 `GitInfo(root)` answers these questions about the ulak root `root`: a
 short status summary, the diff of some paths against HEAD, the last
-commit subjects, and, for the session baseline (decision 0028), which
-paths differ from HEAD and what a file holds in HEAD. Everything goes through `subprocess` with the argument
-list form (no shell), stdin closed, a timeout, the root as the working
+commit subjects, which paths differ from HEAD and what a file holds in
+HEAD. Everything goes through `subprocess` with the argument list form
+(no shell), stdin closed, a timeout, the root as the working
 directory, and the environment of `child_environment` plus `GIT_PAGER=cat`,
 `GIT_TERMINAL_PROMPT=0` and `GIT_OPTIONAL_LOCKS=0` (status must not take
 the index lock while the user's own git is running).
@@ -20,7 +20,7 @@ Scope. The root may be a directory below the top level of the work tree
 limited to the root's subtree: status and log get the pathspec `.`, diff
 gets `--relative`, and the paths in the output are relative to the root,
 as the model and the path policy use them. Nothing outside the root is
-listed or shown (DESIGN.md 9.2, 11.1). Paths on the never-send list
+listed or shown. Paths on the never-send list
 (`secret_patterns`, by default `SECRET_FILE_PATTERNS`) are left out of
 the status summary and of every diff: `diff` lists the changed files
 below the requested paths first and diffs only the files that are not
@@ -42,7 +42,7 @@ still a path.
 
 The text is returned as git printed it, decoded as UTF-8 with
 errors="replace" and with CRLF turned into LF. Redaction is the caller's
-job (the context builder redacts every item).
+job (the text builder redacts every item).
 """
 
 from __future__ import annotations
@@ -50,7 +50,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Sequence
 from pathlib import Path
 
 from ulak.core.exec.runner import child_environment
@@ -58,38 +58,12 @@ from ulak.core.policy import match_secret_pattern
 from ulak.core.redact.rules import SECRET_FILE_PATTERNS
 
 GIT_TIMEOUT_S = 15.0
-MAX_STATUS_ENTRIES = 30
-MAX_LOG_COUNT = 1000
-MAX_OUTPUT_BYTES = 4 * 1024 * 1024
-
-# Paths per git diff call are limited so that the command line stays far
-# below the 32767 characters of a Windows command line.
-MAX_PATH_CHARS_PER_CALL = 12000
-
 _GIT_ENV = {
     "GIT_PAGER": "cat",
     "GIT_TERMINAL_PROMPT": "0",
     "GIT_OPTIONAL_LOCKS": "0",
 }
 _BASE_ARGS = ("--literal-pathspecs", "-c", "core.quotepath=off", "-c", "core.fsmonitor=false")
-# `--no-renames`: a renamed or copied file is listed and diffed as a
-# deletion plus an addition, so a secret file renamed to an ordinary name
-# appears under its own name in `--name-only` and is dropped, instead of
-# showing its content as the "from" side of a rename.
-_DIFF_ARGS = (
-    "diff",
-    "--no-color",
-    "--no-ext-diff",
-    "--no-textconv",
-    "--no-renames",
-    "--relative",
-)
-
-
-def _decode(data: bytes) -> str:
-    if len(data) > MAX_OUTPUT_BYTES:
-        data = data[:MAX_OUTPUT_BYTES]
-    return data.decode("utf-8", errors="replace").replace("\r\n", "\n")
 
 
 def _inside(path: str, root: str) -> bool:
@@ -149,17 +123,8 @@ def _usable(rel: str) -> bool:
     return ".." not in rel.replace("\\", "/").split("/")
 
 
-def _chunks(paths: Sequence[str]) -> Iterator[list[str]]:
-    chunk: list[str] = []
-    size = 0
-    for rel in paths:
-        if chunk and size + len(rel) + 3 > MAX_PATH_CHARS_PER_CALL:
-            yield chunk
-            chunk, size = [], 0
-        chunk.append(rel)
-        size += len(rel) + 3
-    if chunk:
-        yield chunk
+# How many commits `recent_files` looks at.
+RECENT_COMMITS = 30
 
 
 class GitInfo:
@@ -179,7 +144,7 @@ class GitInfo:
         exe = find_git(self._root)
         if exe is None:
             return None
-        env = child_environment(os.environ, overrides=_GIT_ENV, passthrough=(), drop=None)
+        env = child_environment(os.environ, overrides=_GIT_ENV, passthrough=())
         try:
             done = subprocess.run(
                 [exe, *_BASE_ARGS, *args],
@@ -233,122 +198,10 @@ class GitInfo:
             return None
         return out.decode("utf-8", errors="replace").strip("\r\n")
 
-    def status_summary(self, excluded: Callable[[str], bool] | None = None) -> str | None:
-        """Branch line plus one `XY path` line per change below the root; None outside a repository.
-
-        Paths are relative to the root; the root itself, when it is a new
-        directory, is `./`. A rename from outside the root shows only the
-        new path. Secret files are left out. At most `MAX_STATUS_ENTRIES`
-        entries are listed, then "... and N more". A clean tree says
-        "working tree clean". With `excluded`, the paths (the new one of a
-        rename; a directory ends in "/") for which it returns True come
-        after the others (M1.T16), as in the baseline section, so build
-        output cannot push the other paths past the cap; the "more" line
-        then says how many of the paths it counts are excluded.
-        """
-        prefix = self._prefix()
-        if prefix is None:
-            return None
-        out = self._ok("status", "--porcelain=v1", "-b", "-z", "--", ".")
-        if out is None:
-            return None
-
-        def relative(path: str) -> str | None:
-            if not path.startswith(prefix):
-                return None
-            rest = path[len(prefix) :]
-            return rest or "./"
-
-        tokens = out.decode("utf-8", errors="replace").split("\0")
-        branch = ""
-        entries: list[str] = []
-        # Paths `excluded` judges excluded, listed after the others.
-        last: list[str] = []
-        i = 0
-        while i < len(tokens):
-            token = tokens[i]
-            i += 1
-            if not token:
-                continue
-            if token.startswith("## "):
-                branch = token[3:]
-                continue
-            code, path = token[:2], token[3:]
-            origin: str | None = None
-            if "R" in code or "C" in code:
-                # In -z output the original path follows the new one.
-                origin = tokens[i] if i < len(tokens) else ""
-                i += 1
-            shown = relative(path)
-            if shown is None or self._secret(shown):
-                continue
-            target = last if excluded is not None and excluded(shown) else entries
-            source = relative(origin) if origin is not None else None
-            if source is not None and not self._secret(source):
-                shown = f"{source} -> {shown}"
-            target.append(f"{code} {shown}")
-        lines = [f"branch: {branch}" if branch else "branch: (unknown)"]
-        everything = entries + last
-        if not everything:
-            lines.append("working tree clean")
-        else:
-            lines.extend(everything[:MAX_STATUS_ENTRIES])
-            extra = len(everything) - MAX_STATUS_ENTRIES
-            if extra > 0:
-                # The excluded paths are last, so the counted ones hold as
-                # many of them as fit.
-                folded = min(extra, len(last))
-                note = f" ({folded} excluded by ulak's ignore rules)" if folded else ""
-                lines.append(f"... and {extra} more{note}")
-        return "\n".join(lines)
-
-    def diff(self, paths: Sequence[str]) -> str:
-        """Unified diff of the working tree against HEAD for `paths` (relative to the root).
-
-        An empty `paths` means every changed file below the root. Paths in
-        the output are relative to the root. Absolute paths and paths with
-        a `..` segment are dropped. A path may name a directory (`.`
-        included); the changed files are listed first (`--name-only`) and
-        every secret file among them is left out, so no secret file is
-        diffed, whether it is named or lies below a named directory.
-        Renames are shown as a deletion and an addition. Before the first
-        commit the staged changes are shown instead. Untracked files are not
-        part of a git diff and do not appear.
-        """
-        spec = [p.replace("\\", "/") if sys.platform == "win32" else p for p in paths]
-        has_head = self._ok("rev-parse", "--verify", "--quiet", "HEAD") is not None
-        against = ["HEAD"] if has_head else ["--cached"]
-        if spec:
-            requested = [p for p in spec if _usable(p) and not self._secret(p)]
-            if not requested:
-                return ""
-        else:
-            requested = ["."]
-        listed: list[str] = []
-        for chunk in _chunks(requested):
-            names = self._ok(*_DIFF_ARGS, "--name-only", "-z", *against, "--", *chunk)
-            if names is None:
-                return ""
-            listed.extend(n for n in names.decode("utf-8", errors="replace").split("\0") if n)
-        changed = list(dict.fromkeys(listed))
-        chosen = [n for n in changed if not self._secret(n)]
-        if not chosen:
-            return ""
-        if len(chosen) == len(changed):
-            # Nothing was dropped: diff the requested pathspecs as given.
-            chosen = list(dict.fromkeys(requested))
-        parts: list[str] = []
-        for chunk in _chunks(chosen):
-            out = self._ok(*_DIFF_ARGS, *against, "--", *chunk)
-            if out is None:
-                return ""
-            parts.append(_decode(out))
-        return "".join(parts)
-
     def changed_paths(self) -> list[tuple[str, bool]] | None:
-        """Every path below the root that differs from HEAD, as (path, in HEAD); None outside a repository.
+        """Every path below the root that differs from HEAD, as (path, in HEAD).
 
-        Decision 0028 (session baseline). Modified, staged, deleted,
+        None outside a repository. Modified, staged, deleted,
         unmerged and untracked files count (`git status --porcelain
         --untracked-files=all`; ignored files do not). `in HEAD` is False
         for an untracked or newly added file. A rename is a deletion of the
@@ -414,12 +267,15 @@ class GitInfo:
             return None
         return self._ok("cat-file", "blob", spec)
 
-    def log(self, count: int) -> list[str]:
-        """The last `count` commits that touch the root, as `<short hash> <subject>`, newest first."""
-        if count <= 0:
-            return []
-        n = min(count, MAX_LOG_COUNT)
-        out = self._ok("log", "--oneline", "--no-color", "--no-decorate", "-n", str(n), "--", ".")
-        if out is None:
-            return []
-        return [line for line in _decode(out).split("\n") if line]
+    def recent_files(self) -> dict[str, int]:
+        """The files of the last commits below the root, with how many of them changed each."""
+        out = self._ok(
+            "log", "--name-only", "--format=", "--relative", "--no-renames", "-z",
+            "-n", str(RECENT_COMMITS), "--", ".",
+        )  # fmt: skip
+        found: dict[str, int] = {}
+        for raw in (out or b"").decode("utf-8", errors="replace").split("\0"):
+            rel = raw.strip("\n")
+            if rel and _usable(rel) and not self._secret(rel):
+                found[rel] = found.get(rel, 0) + 1
+        return found

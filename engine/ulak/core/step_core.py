@@ -1,37 +1,35 @@
-"""The shared base of the step machine mixins (DESIGN.md 6).
+"""The shared base of the step machine mixins.
 
 `MachineCore` declares the attributes that `StepMachine.__init__`
 (ulak/core/loop.py) sets, holds the persistence helpers every step uses,
 and declares, for the type checker only, the methods one mixin calls on
-another. The mixins are ConversationMixin (step_conversation.py),
-RequestMixin (step_request.py), CollectMixin (step_collect.py), ApplyMixin
-(step_apply.py) and DecideMixin (step_decide.py); `StepMachine` combines them.
+another.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Literal
 
-from ulak.core.context.builder import ContextBuilder
 from ulak.core.policy import Policies
 from ulak.core.redact.redactor import Redactor
 from ulak.core.session import FINISHED_STATES, RefusedBlock, Session, SessionState, StateName
-from ulak.core.step_types import REPLY_ORIGIN, Applied, TickOutcome, TickOverrides, UserIO
+from ulak.core.step_types import REPLY_ORIGIN, Applied, TickOutcome, UserIO
 from ulak.core.types import (
     Action,
     ActionResult,
-    ImageAttachment,
     ModelReply,
     ParseProblem,
+    Submission,
     ToolSpec,
 )
 from ulak.tools import ToolRegistry
 from ulak.tools.context import ToolContext
 
 if TYPE_CHECKING:
-    from ulak.backends.base import Backend, Submission
     from ulak.core.config import ApprovalMode, Config
+    from ulak.core.relay import Relay
+    from ulak.core.text import TextBuilder
     from ulak.core.textfile import Eol
 
 
@@ -52,31 +50,21 @@ class MachineCore:
     """
 
     session: Session
-    backend: Backend
+    relay: Relay
     tools: ToolRegistry
     policies: Policies
-    builder: ContextBuilder
+    texts: TextBuilder
     redactor: Redactor
     io: UserIO
-    overrides: TickOverrides
     applied: Applied | None
     foreign_replies: dict[str, str]
     context: ToolContext
     approval: ApprovalMode
     _persisted: StateName
     _newline: Eol | None
-    _problems: tuple[str, list[str]] | None
 
     if TYPE_CHECKING:
         # Defined by the mixins; declared here for the type checker only.
-
-        # ConversationMixin
-        def _images(self, names: Sequence[str]) -> tuple[ImageAttachment, ...]:
-            raise NotImplementedError
-
-        # ConversationMixin
-        def _turn_image_names(self, turn_id: str) -> list[str]:
-            raise NotImplementedError
 
         # RequestMixin
         def _prepare(self) -> TickOutcome:
@@ -90,26 +78,16 @@ class MachineCore:
         def _last_problems(self) -> list[str]:
             raise NotImplementedError
 
-        # CollectMixin
-        def _logged_message(self, text: str) -> dict[str, Any] | None:
-            raise NotImplementedError
-
-        # CollectMixin
-        def _logged_reply(self, reply: ModelReply, redactor: Redactor) -> str:
-            raise NotImplementedError
-
-        # CollectMixin
+        # ConversationMixin
         def _reset_chat(self) -> None:
             raise NotImplementedError
 
         # ApplyMixin
-        def _consume(
-            self, reply: ModelReply, turn_id: str, digest: str | None, prepare_next: bool
-        ) -> TickOutcome:
+        def _consume(self, reply: ModelReply, turn_id: str, digest: str) -> TickOutcome:
             raise NotImplementedError
 
         # DecideMixin
-        def _decide(self, *, ask_on_failed_checks: bool) -> TickOutcome:
+        def _decide(self) -> TickOutcome:
             raise NotImplementedError
 
         # DecideMixin
@@ -119,7 +97,7 @@ class MachineCore:
             raise NotImplementedError
 
         # DecideMixin
-        def _finish(self, name: Literal["DONE", "STOPPED"], text: str) -> TickOutcome:
+        def _end_message(self, name: Literal["DONE", "STOPPED"], text: str) -> TickOutcome:
             raise NotImplementedError
 
     @property
@@ -128,7 +106,7 @@ class MachineCore:
 
     @property
     def config(self) -> Config:
-        return self.builder.config
+        return self.texts.config
 
     # Persistence and helpers
 
@@ -151,15 +129,10 @@ class MachineCore:
             self.redactor.save()
 
     def _sync_allow(self) -> None:
-        """Commands allowed for the session, redacted for state.json (DESIGN.md 11.5)."""
+        """Commands allowed for the session, redacted for state.json."""
         self.state.session_allow = sorted(
             {self._redact(command) for command in self.policies.command.session_allow}
         )
-
-    def _dry_run(self) -> bool:
-        if self.overrides.dry_run is not None:
-            return self.overrides.dry_run
-        return self.state.dry_run
 
     def _redact(self, text: str) -> str:
         return self.redactor.redact(text, REPLY_ORIGIN).text

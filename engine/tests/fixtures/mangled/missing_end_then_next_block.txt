@@ -1,0 +1,22 @@
+@@ REPLY t14
+Two edits: add the timeout to the settings, then use it in the client.
+
+@@ EDIT src/app/settings.py
+@@ SEARCH
+DEFAULTS = {
+    "retries": 3,
+}
+@@ REPLACE
+DEFAULTS = {
+    "retries": 3,
+    "timeout": 10,
+}
+
+@@ EDIT src/app/client.py
+@@ SEARCH
+    response = session.get(url)
+@@ REPLACE
+    response = session.get(url, timeout=settings.get("timeout"))
+@@ END
+
+@@ RUN python -m unittest tests.test_client

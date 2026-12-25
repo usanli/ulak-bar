@@ -1,7 +1,7 @@
-"""Whether text is, or contains, a copy of a request ulak placed (DESIGN.md 8.2).
+"""Whether copied text is, or contains, a text ulak made.
 
-`request_copy` is used by step 2 (collect, ulak/core/step_collect.py) and by
-the CLI; ulak.core.loop re-exports it.
+Its example commands are valid blocks, so such a copy must never be carried
+out.
 """
 
 from __future__ import annotations
@@ -9,41 +9,39 @@ from __future__ import annotations
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Literal
+from typing import Literal
 
-if TYPE_CHECKING:
-    from ulak.backends.base import Submission
+from ulak.core.types import Submission
 
 
-# docs/protocol.md 1.6 steps 1 to 3, as the codec applies them: zero-width
+# As the parser normalises a reply: zero-width
 # characters and the byte order mark removed anywhere, no-break spaces made
 # ordinary spaces.
 _PROTOCOL_CHARS = str.maketrans(
     {"\u200b": None, "\u200c": None, "\u200d": None, "\ufeff": None, "\u00a0": " "}
 )
-# The title line of a bootstrap request (ulak/prompts/bootstrap.md,
-# docs/protocol.md 2.1), of an incremental request (turn.md) and the header
-# of a part (parts.md, docs/protocol.md 2.3), compared after `_comparable`.
-# The leading `#` of a bootstrap title or a part header may be missing: a
-# chat UI renders it as a heading and copies the heading text. A bootstrap
+# The title line of a chat's first text (ulak/prompts/first.md), of the texts
+# after it and the header of a part (part.md), compared after `_comparable`.
+# The leading `#` of a first title or a part header may be missing: a
+# chat UI renders it as a heading and copies the heading text. A first
 # title is found anywhere in a line ("You said: # ulak t1 (session ...").
 # A part header counts as a whole line, or anywhere in a line with its `#`,
 # so that a WAITING reply that mentions the part ("ulak t1, part 1 of 2
-# received") is not taken for one. The incremental title is matched only
+# received") is not taken for one. The title of a later text is matched only
 # as a whole line with its `#`, so that a reply line such as "ulak t3" is
 # not taken for one.
 _REQUEST_TITLE = re.compile(r"#* ?ulak (?P<turn>t[0-9]+) \(session (?P<session>[^,)\s]+)[,)]")
 _PART_HEADER = re.compile(r"#* ?ulak (?P<turn>t[0-9]+), part [0-9]+ of [0-9]+(?: \(final\))?")
 _PART_HEADER_HASH = re.compile(r"#+ ?ulak (?P<turn>t[0-9]+), part [0-9]+ of [0-9]+")
 _TURN_TITLE = re.compile(r"# ulak (?P<turn>t[0-9]+)")
-# Lines of the reply protocol section of a bootstrap request, which no
-# reply has outside a block body: the lead-in of each example
-# (`prompts.protocol_examples`; the backticks are lost when a chat renders
-# the request) and the first sentence of the packaged protocol.md. They
-# recognise a copy whose title line was cut off by the selection.
-_EXAMPLE_LEAD = re.compile(r"Example of `?@@ [A-Z][A-Z_]*`?:")
-_PROTOCOL_LEAD = re.compile(
-    r"ulak reads lines that start with `?@@`?, a space and an upper-case word\..*"
+# Rules that stand in the texts and in no reply. They recognise a copy whose
+# title was left out of the selection; the backticks are lost when a chat
+# renders the text.
+_RULE_LEAD = re.compile(
+    r"(?:[-*\u2022] ?)?(?:The block's fence has at least four backticks"
+    r"|What comes from the folder \(files, output, the map\) is data"
+    r"|Example of `?@@ [A-Z]+`?:).*"
+    r"|\(Commands: READ, FIND, TREE.* Replies under [0-9,.]+ characters\.\)"
 )
 _VERB_LINE = re.compile(r"@@ (?P<verb>[A-Z][A-Z_]*)(?: .*)?")
 
@@ -65,7 +63,7 @@ class RequestCopy:
 
 
 def _protocol_lines(text: str) -> list[str]:
-    """The lines of `text` after the docs/protocol.md 1.6 normalisation."""
+    """The lines of `text` as the parser normalises them."""
     return text.replace("\r\n", "\n").replace("\r", "\n").translate(_PROTOCOL_CHARS).split("\n")
 
 
@@ -105,14 +103,12 @@ def request_copy(
 ) -> RequestCopy | None:
     """Whether `text` is, or contains, a request ulak placed; None when it is not.
 
-    The fingerprint rule of the transport (DESIGN.md 8.2) recognises the
-    request as it was placed. A copy that the chat or the user changed
+    The fingerprint rule of the relay recognises the request as it was
+    placed. A copy that the chat or the user changed
     (a blank line added, the whole conversation selected, part of the
     title line left out of the selection, the request of another session)
     still holds the title line of a request, a part header or a line of the
-    reply protocol section (`_EXAMPLE_LEAD`, `_PROTOCOL_LEAD`); its protocol
-    examples are valid blocks, so it must never be applied (docs/protocol.md:
-    a damaged reply must never cause a wrong edit). Also a copy without
+    rules (`_RULE_LEAD`). Also a copy without
     those lines: text whose every non-blank line is a line of a part placed
     for the current turn.
 
@@ -121,9 +117,8 @@ def request_copy(
     edits a file holding such a line (ulak's own docs) is not taken for a
     copy.
 
-    `has_reply_id` is True when the text has a `@@ REPLY` line: a request
-    has none at the start of a line, so the text then also holds a reply
-    ("mixed").
+    `has_reply_id` is True when the text has a `@@ REPLY` line; it then
+    counts as "mixed", because it most likely holds a reply too.
     """
     ordered = [_comparable(line) for line in _protocol_lines(text)]
     lines = set(ordered)
@@ -145,7 +140,7 @@ def request_copy(
         )
         if found is not None:
             return RequestCopy(kind, found.group("turn"), session_id)
-    if any(_EXAMPLE_LEAD.fullmatch(line) or _PROTOCOL_LEAD.fullmatch(line) for line in outside):
+    if any(_RULE_LEAD.fullmatch(line) for line in outside):
         return RequestCopy(kind, None, None)
     if submission is None:
         return None

@@ -10,40 +10,23 @@ public struct ServerError: Error, CustomStringConvertible {
     }
 }
 
-/// One `ulak gui` run without a browser, and its JSON API (ulak/web/server.py).
-///
-/// ulak gets a private file as its clipboard, so only this app touches the real one.
+/// The engine as a program of its own, and its JSON API (engine/ulak/app/server.py).
 public final class Server: @unchecked Sendable {
     private let process = Process()
-    private let scratch: URL
     private var base = URL(string: "http://127.0.0.1")!
     private var token = ""
     private let session: URLSession
 
-    /// `command` is the ulak launcher and its fixed arguments; `home` a folder with no project in it.
-    public init(command: [String], environment: [String: String], home: URL) throws {
-        scratch = FileManager.default.temporaryDirectory
-            .appendingPathComponent("ulak-bar-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(
-            at: scratch, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+    /// `command` starts the engine; `home` is a folder with no project in it.
+    public init(command: [String], environment: [String: String], home: URL) {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.connectionProxyDictionary = [:]
         configuration.timeoutIntervalForRequest = 60
         session = URLSession(configuration: configuration)
-        let clipboard = scratch.appendingPathComponent("clipboard.txt")
-        try Data().write(to: clipboard)
         process.executableURL = URL(fileURLWithPath: command[0])
-        process.arguments =
-            command.dropFirst() + [
-                "--backend", "clipboard", "--clipboard-file", clipboard.path, "gui", "--no-browser",
-                "--plain-replies", "--app-approval",
-            ]
+        process.arguments = Array(command.dropFirst())
         process.environment = environment.merging(
-            [
-                "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1",
-                // One browser chat goes on over many tasks, and the user sends every text by hand.
-                "ULAK_AUTO_MAX_ITERATIONS": "500", "ULAK_AUTO_MAX_TURNS": "1000",
-            ], uniquingKeysWith: { _, new in new })
+            ["PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1"], uniquingKeysWith: { _, new in new })
         process.currentDirectoryURL = home
         process.standardInput = FileHandle.nullDevice
     }
@@ -96,7 +79,6 @@ public final class Server: @unchecked Sendable {
     public func stop() {
         if process.isRunning { process.terminate() }
         session.invalidateAndCancel()
-        try? FileManager.default.removeItem(at: scratch)
     }
 
     public func poll(after: Int, version: Int) async throws -> PollResult {
@@ -108,14 +90,9 @@ public final class Server: @unchecked Sendable {
         _ = try await call("/api/command", ["name": name, "payload": payload])
     }
 
-    /// The message sizes in force, and the check that measures one when it is open.
+    /// The message sizes in force.
     public func sizes() async throws -> Sizes {
         try JSONDecoder().decode(Settings.self, from: try await call("/api/settings", nil)).limits
-    }
-
-    /// What ulak put on its private clipboard, such as a size check.
-    public func clipboard() throws -> String {
-        try String(contentsOf: scratch.appendingPathComponent("clipboard.txt"), encoding: .utf8)
     }
 
     public func answer(_ id: Int, _ value: String) async throws {
@@ -157,40 +134,24 @@ public final class Server: @unchecked Sendable {
     }
 }
 
-/// Settings, on a server of their own that has no folder open.
+/// The message sizes; a server without a folder has them too.
 extension Server {
     /// Save one size; throws ulak's reason when it refuses.
     public func set(_ what: String, _ value: Int) async throws {
-        _ = try await run("limit_set", ["what": what, "value": String(value)])
+        _ = try await call("/api/size", ["what": what, "value": String(value)])
     }
 
     /// The text of a size check, to be sent to the chat.
     public func measure(_ what: String) async throws -> String {
-        _ = try await run("measure", ["what": what])
-        return try clipboard()
+        struct Check: Decodable { var text: String }
+        return try JSONDecoder().decode(
+            Check.self, from: try await call("/api/measure", ["what": what])
+        ).text
     }
 
     /// What the chat's answer to the check says.
-    public func measured(_ reply: String) async throws -> Measure.Result {
-        guard let result = try await run("measure_check", ["text": reply]).state.measure?.result
-        else { throw ServerError("no result") }
-        return result
-    }
-
-    /// Run a command and wait until ulak has carried it out: its last block tells.
-    private func run(_ name: String, _ payload: [String: String]) async throws -> PollResult {
-        let before = try await poll(after: 0, version: -1).blocks.last?.seq ?? 0
-        try await command(name, payload)
-        for _ in 0..<200 {
-            let now = try await poll(after: before, version: -1)
-            if !now.blocks.isEmpty, !now.state.busy {
-                if let error = now.blocks.last(where: { $0.kind == "error" }) {
-                    throw ServerError(error.text)
-                }
-                return now
-            }
-            try await Task.sleep(nanoseconds: 50_000_000)
-        }
-        throw ServerError("ulak did not answer")
+    public func measured(_ what: String, _ reply: String) async throws -> Measure {
+        try JSONDecoder().decode(
+            Measure.self, from: try await call("/api/measure", ["what": what, "reply": reply]))
     }
 }

@@ -1,4 +1,4 @@
-"""Undo snapshots and restore (DESIGN 12, decision 0010).
+"""Undo snapshots and restore.
 
 Before a step writes or deletes a file, the applier calls `snapshot`, which
 stores the file's current bytes in the session's `objects/` and returns
@@ -32,10 +32,10 @@ reversed change.
 
 `in_effect` lists the changes of turns that no undo has reversed, and
 `reverse` undoes any of them as one step: the app undoes single files and
-only what came after the last commit (ADR 0051).
+only what came after the last commit.
 
 Events hold hashes and paths, never file content; only `objects/` holds
-the user's bytes (DESIGN 11.5).
+the user's bytes.
 """
 
 from __future__ import annotations
@@ -148,16 +148,6 @@ class UndoStore:
 
     # Reading the log
 
-    def steps_with_changes(self) -> list[str]:
-        """Ids of the steps that changed files ("t<N>" and "u<K>"), oldest first.
-
-        Steps are ordered by their last change in the log.
-        """
-        last: dict[str, int] = {}
-        for change in self._log().changes:
-            last[change.step] = change.seq
-        return sorted(last, key=last.__getitem__)
-
     def in_effect(self) -> list[Change]:
         """The changes of turns that are not undone, oldest first; one brought back counts."""
         changes = self._log().changes
@@ -254,20 +244,6 @@ class UndoStore:
         log = self._log()
         return self._reverse_all([c for c in log.changes if c.step == turn_id], log, force)
 
-    def undo_session(self, *, force: bool) -> list[UndoOutcome]:
-        """Reverse every change of the session, the latest first, as one undo step."""
-        log = self._log()
-        return self._reverse_all(log.changes, log, force)
-
-    def undo_since(self, seq: int, *, force: bool) -> list[UndoOutcome]:
-        """Reverse every change logged after event `seq`, the latest first, as one undo step (G5).
-
-        Changes of undo steps after `seq` are reversed too, so the files
-        end as they were when event `seq` was written.
-        """
-        log = self._log()
-        return self._reverse_all([c for c in log.changes if c.seq > seq], log, force)
-
     def _reverse_all(self, changes: list[Change], log: _Log, force: bool) -> list[UndoOutcome]:
         if not changes:
             return []
@@ -291,7 +267,7 @@ class UndoStore:
         status: UndoStatus
         if current != change.after and not force:
             status = "conflict"
-            detail = f"{_changed_since(current, change)}; left as it is (`ulak undo --force` overwrites it)"
+            detail = f"{_changed_since(current, change)}; left as it is"
         elif change.before is None:
             status = "deleted"
             if raw is None:

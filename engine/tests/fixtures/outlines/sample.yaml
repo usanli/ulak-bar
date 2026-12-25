@@ -1,0 +1,11 @@
+# comment
+name: demo
+version: 1.0
+items:
+  - nested: yes
+  inner: no
+services:
+  web:
+    image: x
+key-with.dash: ok
+url: http://example.invalid/x

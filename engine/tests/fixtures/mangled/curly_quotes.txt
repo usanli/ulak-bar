@@ -1,0 +1,15 @@
+@@ REPLY t5
+The greeting now uses the user’s display name instead of the login.
+
+@@ EDIT src/app/greet.py
+@@ SEARCH
+def greet(user):
+    return “Hello, ” + user.login + ‘!’
+@@ REPLACE
+def greet(user):
+    return “Hello, ” + user.display_name + ‘!’
+@@ END
+
+@@ DONE
+Changed greet() to use the user’s “display_name”.
+@@ END

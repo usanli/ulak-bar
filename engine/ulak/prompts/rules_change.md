@@ -1,0 +1,2 @@
+- READ a file before you EDIT it, unless its current text is in this chat. Copy SEARCH text from it character for character, indentation included; it must occur there exactly once, so add neighbouring lines when it is too short. An empty REPLACE deletes the lines.
+- Write every body out in full: "rest unchanged" would end up in the file as written. A body line that starts with `@@` gets one more `@`; files I send show such lines the same way.

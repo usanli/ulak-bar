@@ -1,4 +1,4 @@
-"""One git commit of chosen files, at the user's click (ADR 0051).
+"""One git commit of chosen files, at the user's click.
 
 `commit_files` commits the working tree content of the given files and
 nothing else: files the user staged before stay staged and out of the
@@ -88,7 +88,7 @@ class _Git:
     def __init__(self, exe: str, root: Path) -> None:
         self._exe = exe
         self._root = root
-        self._env = child_environment(os.environ, overrides=_ENV, passthrough=(), drop=None)
+        self._env = child_environment(os.environ, overrides=_ENV, passthrough=())
 
     def run(self, args: Sequence[str], timeout: float, stdin: str = "") -> tuple[int, str]:
         """(exit code, standard output and error together); a run past `timeout` is ended."""

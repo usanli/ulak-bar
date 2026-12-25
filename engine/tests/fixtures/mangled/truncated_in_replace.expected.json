@@ -1,0 +1,15 @@
+{
+  "actions": [
+    {
+      "type": "EditFile",
+      "path": "src/app/parser.py",
+      "hunks": [
+        {
+          "search": "    if not line:\n        raise ValueError(\"empty line\")",
+          "replace": "    if not line:\n        return None"
+        }
+      ]
+    }
+  ],
+  "problems": ["truncated"]
+}

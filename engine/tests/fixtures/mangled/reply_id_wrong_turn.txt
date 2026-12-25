@@ -1,0 +1,16 @@
+@@ REPLY t6
+I moved `run` into `app/core.py` and re-exported it from the package.
+
+````
+@@ REWRITE src/app/__init__.py
+"""Application package."""
+
+from app.core import run
+
+__all__ = ["run"]
+@@ END
+````
+
+@@ DONE
+Moved run into app.core and re-exported it from the package.
+@@ END

@@ -1,0 +1,18 @@
+@@ REPLY t4
+
+@@ EDIT src/copy.ts
+@@ SEARCH
+    mainAction: { label: "Request a sample", href: "/sample" },
+    sideAction: { label: "Browse the range", href: "/#the-range" },
+@@ REPLACE
+    mainAction: { label: "Order your ACME widget", href: "/sample" },
+    sideAction: { label: "Browse the range", href: "/#the-range" },
+@@ SEARCH
+    mainAction: { label: "Konuşalım", href: "/tr/sample" },
+    sideAction: { label: "Seriye bakın", href: "/tr/#the-range" },
+@@ REPLACE
+    mainAction: { label: "Siparişinizi alalım", href: "/tr/sample" },
+    sideAction: { label: "Seriye bakın", href: "/tr/#the-range" },
+@@ END
+
+@@ RUN npm run lint

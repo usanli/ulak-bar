@@ -1,0 +1,25 @@
+{
+  "actions": [
+    {
+      "type": "EditFile",
+      "path": "src/app/client.py",
+      "hunks": [
+        {
+          "search": "def fetch(url):\n    return urlopen(url, timeout=5).read()",
+          "replace": "def fetch(url, timeout=5):\n    return urlopen(url, timeout=timeout).read()"
+        }
+      ]
+    },
+    {
+      "type": "EditFile",
+      "path": "src/app/client.py",
+      "hunks": [
+        {
+          "search": "def fetch(url):\n    return urlopen(url, timeout=5).read()",
+          "replace": "def fetch(url, timeout=5):\n    return urlopen(url, timeout=timeout).read()"
+        }
+      ]
+    }
+  ],
+  "problems": []
+}

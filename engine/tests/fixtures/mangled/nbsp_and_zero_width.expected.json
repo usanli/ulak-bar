@@ -1,0 +1,16 @@
+{
+  "actions": [
+    {
+      "type": "EditFile",
+      "path": "src/app/pages.py",
+      "hunks": [
+        {
+          "search": "    last = start + size - 1\n    return items[start:last]",
+          "replace": "    return items[start:start + size]"
+        }
+      ]
+    },
+    {"type": "FindInFiles", "scope": "src/**/*.py", "pattern": "pages\\.slice\\("}
+  ],
+  "problems": []
+}

@@ -1,43 +1,28 @@
-"""Session baseline: the changes a session found when it started (decision 0028).
+"""What differed from git HEAD when a session started, and edits that undo it.
 
-Windows trial, 2026-10-18: after `new-chat` the model saw an uncommitted
-label change from an earlier session in a diff against HEAD, took it for
-stray work of this session, put the committed text back, and said in DONE
-that the label was kept. The checks passed. Nothing in the requests said
-which changes were there before the session.
+A model that sees an uncommitted change of the user in a diff can take it for
+stray work of its own and put the committed text back. So
+`record_baseline(session, git)` lists the files that differ from HEAD when a
+session is created (modified, staged, deleted and untracked files; secret
+files left out), with the SHA-256 of each regular file. A path that resolves
+outside the root (through a linked directory) is not read. Without git, or
+outside a repository, it records no files and `note` says why. The first
+text of a chat names these files.
 
-`record_baseline(session, git)` runs once when a session is created. It
-lists the files below the root that differ from git HEAD (modified,
-staged, deleted and untracked files; secret files left out), hashes each
-regular file with SHA-256 (the bytes are not copied anywhere), saves the
-result as `SessionState.baseline` and logs one `baseline_recorded` event.
-A path that resolves outside the root (through a linked directory) is
-not read. Without
-git, or outside a repository, it records no files and the baseline's
-`note` says why; `baseline_line` gives the user one line about either
-case, once, at the start.
-
-The context builder lists the baseline files in every bootstrap (DESIGN.md
-9.6). `find_reverts` is the check the step machine runs after a write to a
-baseline file: it finds the places where the edit turned lines that
-differed between HEAD and the baseline back to their HEAD text. It warns;
-it never refuses. The baseline content it needs is the undo snapshot of
-ulak's first write to the file, which `objects/` holds under the same
-hash when the file had not changed since the start. `net_changes` and
-`net_change_lines` are the session's net diff against its start, shown at
-DONE and by `ulak status`: for each file ulak wrote, the content before
-its first change in the session (the undo snapshot) against the file now;
-a baseline file ulak did not write is listed when its hash changed,
-without line counts.
+`find_reverts` is the check the step machine runs after a write to such a
+file: it finds the places where the edit turned lines that differed between
+HEAD and the baseline back to their HEAD text. It warns; it never refuses.
+The content it needs is the undo snapshot of ulak's first write to the file,
+which `objects/` holds under the same hash when the file had not changed
+since the start.
 
 Line comparisons work on bytes split at LF with a trailing CR removed, so
 a CRLF working tree compares equal to an LF blob in HEAD, and any
 ASCII-compatible encoding works. Files larger than `MAX_COMPARE_BYTES` are
-not compared (no revert check, no line counts), and neither are two
-versions whose diff would take more than `MAX_DIFF_STEPS` (see `_opcodes`).
-The revert check also counts how often each changed block occurs, against
-a budget of its own, `MAX_REVERT_STEPS` (see `_Occurrences`); past it the
-file is not compared either.
+not compared, and neither are two versions whose diff would take more than
+`MAX_DIFF_STEPS` (see `_opcodes`). The check also counts how often each
+changed block occurs, against a budget of its own, `MAX_REVERT_STEPS` (see
+`_Occurrences`); past it the file is not compared either.
 """
 
 from __future__ import annotations
@@ -51,9 +36,8 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Literal, TypeAlias
+from typing import TypeAlias
 
-from ulak.core.context.repo_map import _clean
 from ulak.core.gitinfo import GitInfo, find_git
 from ulak.core.policy import _real, _Unresolvable, _within
 from ulak.core.session import Baseline, BaselineChange, BaselineFile, Session
@@ -66,13 +50,9 @@ __all__ = [
     "BASELINE_NOTE_STATUS_FAILED",
     "MAX_BASELINE_FILES",
     "MAX_COMPARE_BYTES",
-    "NetChange",
     "Revert",
     "baseline_entry",
-    "baseline_line",
     "find_reverts",
-    "net_change_lines",
-    "net_changes",
     "record_baseline",
     "reverts_of_write",
 ]
@@ -97,8 +77,6 @@ BASELINE_NOTE_NO_REPOSITORY = "the project is not in a git repository"
 BASELINE_NOTE_STATUS_FAILED = "git status failed"
 
 _CASE_INSENSITIVE = sys.platform in ("win32", "darwin")
-
-NetStatus: TypeAlias = Literal["modified", "created", "deleted"]
 
 
 def _key(path: str) -> str:
@@ -192,28 +170,6 @@ def _local(root: Path, real_root: Path | None, rel: str, *, follow: bool = False
     except _Unresolvable:
         return None
     return long_path(joined)
-
-
-def baseline_line(baseline: Baseline | None) -> str | None:
-    """One line for the user about the baseline just recorded; None for a clean tree."""
-    if baseline is None:
-        return None
-    if baseline.note:
-        return (
-            f"note: no baseline of earlier changes was recorded ({baseline.note}), so the "
-            "model is not told which files were changed before this session"
-        )
-    count = len(baseline.files) + baseline.more
-    if count == 0:
-        return None
-    names = ", ".join(_clean(f.path) for f in baseline.files[:3])
-    if count > 3:
-        names += ", ..."
-    noun = "file" if count == 1 else "files"
-    return (
-        f"baseline: {count} {noun} already changed before this session ({names}); the model "
-        "is asked to keep those changes"
-    )
 
 
 def baseline_entry(baseline: Baseline | None, path: str) -> BaselineFile | None:
@@ -599,19 +555,6 @@ def reverts_of_write(
 # The session's net diff
 
 
-@dataclass(frozen=True)
-class NetChange:
-    """How one file differs now from the start of the session."""
-
-    path: str
-    status: NetStatus
-    added: int | None  # lines; None when the file was not compared
-    removed: int | None
-    before_session: bool = False  # the file was in the baseline
-    reverted: int = 0  # baseline changes now back to their HEAD text
-    by_ulak: bool = True  # False: ulak never wrote it; something else changed it
-
-
 def _read_now(root: Path, rel: str, real_root: Path | None) -> bytes | None:
     """The file's bytes now; None when absent, outside the root, not a regular file or too large."""
     path = _local(root, real_root, rel, follow=True)
@@ -630,17 +573,6 @@ def _read_now(root: Path, rel: str, real_root: Path | None) -> bytes | None:
         return None
 
 
-def _exists(root: Path, rel: str, real_root: Path | None) -> bool:
-    """True when `rel` exists below the root (a dangling link counts; a path outside does not)."""
-    path = _local(root, real_root, rel)
-    if path is None:
-        return False
-    try:
-        return os.path.lexists(path)
-    except (OSError, ValueError):
-        return False
-
-
 def _object(session: Session, sha: str | None) -> bytes | None:
     if sha is None:
         return None
@@ -649,175 +581,3 @@ def _object(session: Session, sha: str | None) -> bytes | None:
     except UlakError:
         return None
     return data if hashlib.sha256(data).hexdigest() == sha else None
-
-
-def _counts(old: bytes | None, new: bytes | None) -> tuple[int | None, int | None]:
-    if _too_large(old, new):
-        return None, None
-    codes = _opcodes(_lines(old), _lines(new))
-    if codes is None:
-        return None, None
-    added = removed = 0
-    for tag, i1, i2, j1, j2 in codes:
-        if tag != "equal":
-            removed += i2 - i1
-            added += j2 - j1
-    return added, removed
-
-
-def _first_states(session: Session) -> dict[str, tuple[str, str | None]]:
-    """For each file ulak changed: (path as logged, hash before its first change)."""
-    first: dict[str, tuple[str, str | None]] = {}
-    for event in session.events():
-        if event.get("type") not in ("file_written", "file_deleted", "undo"):
-            continue
-        if event.get("type") == "undo" and event.get("status") not in ("restored", "deleted"):
-            continue
-        path = event.get("path")
-        before = event.get("before")
-        if not isinstance(path, str) or not path:
-            continue
-        if before is not None and not isinstance(before, str):
-            continue
-        first.setdefault(_key(path), (path, before))
-    return first
-
-
-def net_changes(session: Session, root: Path, git: GitInfo | None) -> list[NetChange]:
-    """The session's net changes against its start, in the order first changed.
-
-    Files ulak wrote, from the undo snapshots; a file whose content is
-    back to where it started is left out. Baseline files that ulak never
-    wrote are listed when their content differs from the baseline hash
-    (`by_ulak` False: a command, a check or another program changed them),
-    without line counts: only the hash of their start is kept.
-    `git` gives the HEAD content for counting baseline changes that are
-    back to HEAD; None skips that count.
-    """
-    baseline = session.state.baseline
-    changes: list[NetChange] = []
-    first = _first_states(session)
-    real_root = _real_root(root)
-    for path, start_sha in first.values():
-        now = _read_now(root, path, real_root)
-        exists = now is not None or _exists(root, path, real_root)
-        now_sha = hashlib.sha256(now).hexdigest() if now is not None else None
-        if not exists and start_sha is None:
-            continue
-        if now is not None and now_sha == start_sha:
-            continue
-        start = _object(session, start_sha)
-        status: NetStatus = (
-            "created" if start_sha is None else "deleted" if not exists else "modified"
-        )
-        if (start_sha is not None and start is None) or (exists and now is None):
-            added, removed = None, None
-        else:
-            added, removed = _counts(start, now)
-        entry = baseline_entry(baseline, path)
-        changes.append(
-            NetChange(
-                path=path,
-                status=status,
-                added=added,
-                removed=removed,
-                before_session=entry is not None,
-                reverted=_reverted(session, entry, now, exists, git),
-            )
-        )
-    if baseline is not None:
-        for entry in baseline.files:
-            if _key(entry.path) in first:
-                continue
-            now = _read_now(root, entry.path, real_root)
-            exists = now is not None or _exists(root, entry.path, real_root)
-            if entry.change == "deleted":
-                if not exists:
-                    continue
-                status = "created"
-            elif not exists:
-                status = "deleted"
-            elif entry.sha256 is None or now is None:
-                continue  # not hashed at the start, or too large now: cannot tell
-            elif hashlib.sha256(now).hexdigest() == entry.sha256:
-                continue
-            else:
-                status = "modified"
-            start = _object(session, entry.sha256)
-            if (entry.sha256 is not None and start is None) or (exists and now is None):
-                added, removed = None, None
-            else:
-                added, removed = _counts(start, now)
-            changes.append(
-                NetChange(
-                    path=entry.path,
-                    status=status,
-                    added=added,
-                    removed=removed,
-                    before_session=True,
-                    reverted=_reverted(session, entry, now, exists, git),
-                    by_ulak=False,
-                )
-            )
-    return changes
-
-
-def _reverted(
-    session: Session,
-    entry: BaselineFile | None,
-    now: bytes | None,
-    exists: bool,
-    git: GitInfo | None,
-) -> int:
-    """How many changes of the baseline file are back to their HEAD text now."""
-    if entry is None or git is None or (exists and now is None):
-        return 0
-    if entry.change == "deleted":
-        base: bytes | None = None
-    else:
-        base = _object(session, entry.sha256)
-        if base is None:
-            return 0
-    if entry.change == "added":
-        head: bytes | None = None
-    else:
-        head = git.head_file(entry.path, max_bytes=MAX_COMPARE_BYTES)
-        if head is None:
-            return 0
-    return len(find_reverts(head, base, base, now))
-
-
-def net_change_lines(changes: Sequence[NetChange]) -> list[str]:
-    """The net diff for the terminal: a total line, then one line per file."""
-    if not changes:
-        return ["net changes of this session: none"]
-    added = sum(c.added or 0 for c in changes)
-    removed = sum(c.removed or 0 for c in changes)
-    noun = "file" if len(changes) == 1 else "files"
-    lines = [
-        (
-            f"net changes of this session (against its start): {len(changes)} {noun}, "
-            f"+{added} -{removed}"
-        )
-    ]
-    for change in changes:
-        counts: str
-        if change.added is None or change.removed is None:
-            counts = "changed" if change.status == "modified" else change.status
-        elif change.status == "created":
-            counts = f"created, +{change.added}"
-        elif change.status == "deleted":
-            counts = f"deleted, -{change.removed}"
-        else:
-            counts = f"+{change.added} -{change.removed}"
-        notes: list[str] = []
-        if not change.by_ulak:
-            notes.append("not written by ulak")
-        if change.before_session:
-            notes.append("changed before the session too")
-        if change.reverted:
-            earlier = "change is" if change.reverted == 1 else "changes are"
-            notes.append(f"{change.reverted} earlier {earlier} back to the last commit")
-        suffix = f" ({'; '.join(notes)})" if notes else ""
-        lines.append(f"  {_clean(change.path)}: {counts}{suffix}")
-    return lines

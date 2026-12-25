@@ -1,19 +1,18 @@
 import Foundation
 import UlakBarCore
 
-/// Where ulak is and what it runs with.
+/// Where the engine is and what it runs with.
 enum Launch {
     static var noPython: String {
         words("Python 3.11 veya üstü gerekiyor.", "Python 3.11 or newer is needed.")
     }
 
-    /// `defaults write app.ulak.bar ulak /path/to/ulak` names another launcher.
+    /// `defaults write app.ulak.bar ulak /path/to/launcher` names another engine.
     static func ulak(_ environment: [String: String]) -> [String]? {
         Launcher.command(
             named: UserDefaults.standard.string(forKey: "ulak"),
             bundled: Bundle.main.path(forResource: "ulak", ofType: "pyz"),
-            path: environment["PATH"] ?? "",
-            home: FileManager.default.homeDirectoryForCurrentUser.path)
+            path: environment["PATH"] ?? "")
     }
 
     /// A folder that is no project, so that ulak starts without opening one.

@@ -1,4 +1,4 @@
-"""Secret detection and reversible redaction (DESIGN.md section 11.5).
+"""Secret detection and reversible redaction.
 
 `rules` holds the content rule table and the never-send file list;
 `redactor` holds `Redactor`, which applies the table and keeps the

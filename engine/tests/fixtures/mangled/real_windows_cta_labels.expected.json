@@ -1,0 +1,23 @@
+{
+  "actions": [
+    {
+      "type": "EditFile",
+      "path": "src/copy.ts",
+      "hunks": [
+        {
+          "search": "    mainAction: { label: \"Request a sample\", href: \"/sample\" },\n    sideAction: { label: \"Browse the range\", href: \"/#the-range\" },",
+          "replace": "    mainAction: { label: \"Order your ACME widget\", href: \"/sample\" },\n    sideAction: { label: \"Browse the range\", href: \"/#the-range\" },"
+        },
+        {
+          "search": "    mainAction: { label: \"Konuşalım\", href: \"/tr/sample\" },\n    sideAction: { label: \"Seriye bakın\", href: \"/tr/#the-range\" },",
+          "replace": "    mainAction: { label: \"Siparişinizi alalım\", href: \"/tr/sample\" },\n    sideAction: { label: \"Seriye bakın\", href: \"/tr/#the-range\" },"
+        }
+      ]
+    },
+    {
+      "type": "RunCommand",
+      "command": "npm run lint"
+    }
+  ],
+  "problems": []
+}

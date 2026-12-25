@@ -134,14 +134,14 @@ func sizesAreMeasuredAndKept() async throws {
     try files.createDirectory(at: base, withIntermediateDirectories: true)
     var environment = ProcessInfo.processInfo.environment
     environment["ULAK_CONFIG_DIR"] = base.appendingPathComponent("config").path
-    let server = try Server(command: [launcher!], environment: environment, home: base)
+    let server = Server(command: [launcher!], environment: environment, home: base)
     defer { server.stop() }
     try await server.start()
     let check = try await server.measure("request")
     #expect(check.hasPrefix("ulak size check (request)"))
     let line = check.components(separatedBy: "\n").last { $0.hasPrefix("L0") }!
     let word = line.split(separator: " ")
-    let result = try await server.measured("ULAK-LAST \(word[0]) \(word[1])")
+    let result = try await server.measured("request", "ULAK-LAST \(word[0]) \(word[1])")
     #expect(result.measured == check.count)
     try await server.set("request", result.suggested)
     try await server.set("output", 5000)
@@ -206,7 +206,7 @@ func fittingLimitsKeepLongOutputsInOneMessage(fitting: Bool) async throws {
     try files.createDirectory(at: project.appendingPathComponent(".git"), withIntermediateDirectories: true)
     var environment = ProcessInfo.processInfo.environment
     environment["ULAK_CONFIG_DIR"] = base.appendingPathComponent("config").path
-    let settings = try Server(command: [launcher!], environment: environment, home: base)
+    let settings = Server(command: [launcher!], environment: environment, home: base)
     try await settings.start()
     try await settings.set("request", 16_000)
     if fitting {

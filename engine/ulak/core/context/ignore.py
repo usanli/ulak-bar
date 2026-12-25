@@ -1,4 +1,4 @@
-"""Ignore rules and the repository walk (DESIGN.md section 9.2).
+"""Ignore rules and the repository walk.
 
 A path is judged against, in this order: the built-in exclusions, every
 `.gitignore` from the root down to the path's parent directory, the
@@ -16,7 +16,7 @@ or to a small state machine when a pattern has more than one wildcard run
 `fnmatch` gets `**` and anchoring wrong. Matching is case-insensitive
 on Windows and macOS, as git does there by default (`core.ignorecase`).
 
-Speed (PLAN.md task M4.4): most paths match no pattern, so each source
+Speed: most paths match no pattern, so each source
 (an ignore file, the built-in list, the configured excludes) first screens
 a path with one regular expression that joins its translated patterns as
 alternatives; only a path that passes is judged pattern by pattern, last
@@ -40,7 +40,7 @@ from ulak.core.policy import PathPolicy, _real, _Unresolvable, _within, match_se
 from ulak.core.types import ConfigError, PolicyRefusal
 from ulak.platform.paths import long_path
 
-# DESIGN.md section 9.2, list 1.
+# Left out unless the configuration says otherwise.
 BUILTIN_EXCLUDES: tuple[str, ...] = (
     ".git/",
     ".ulak/",
@@ -106,7 +106,7 @@ _PRECOMPOSE = sys.platform == "darwin"
 # Directories that are never listed, whatever a `!` pattern says: version
 # control internals (git never looks inside `.git`) and ulak's own state,
 # which holds the session secret store. `.git` and `.ulak` are also
-# protected paths by default (DESIGN 11.1), so READ refuses them anyway.
+# protected paths by default, so READ refuses them anyway.
 _HARD_DIRS: dict[str, str] = {
     ".git": "builtin:.git/",
     ".ulak": "builtin:.ulak/",
@@ -570,7 +570,7 @@ def _is_link(entry: os.DirEntry[str]) -> bool:
 
 
 class IgnoreRules:
-    """The ignore rules of one repository root (DESIGN 9.2).
+    """The ignore rules of one repository root.
 
     Nested `.gitignore` files are read when a path below them is first
     judged, and decisions for directories are cached; build a new instance
@@ -653,7 +653,7 @@ class IgnoreRules:
         return self._judge(_split(rel), is_dir)
 
     def is_secret_file(self, rel: str) -> bool:
-        """True when `rel` matches the never-send list (DESIGN 11.5)."""
+        """True when `rel` matches the never-send list."""
         return match_secret_pattern(rel, self.secret_patterns) is not None
 
     def walk(

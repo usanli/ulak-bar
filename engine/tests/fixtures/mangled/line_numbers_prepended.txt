@@ -1,0 +1,15 @@
+@@ REPLY t12
+Line 42 compares strings with `is`; it should use `==`.
+
+````
+@@ EDIT src/app/status.py
+@@ SEARCH
+41:    def is_done(self):
+42:        return self.state is "done"
+@@ REPLACE
+41:    def is_done(self):
+42:        return self.state == "done"
+@@ END
+````
+
+@@ RUN python -m unittest tests.test_status

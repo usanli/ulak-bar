@@ -1,11 +1,11 @@
 """FIND: search files with a regular expression.
 
-Grammar (docs/protocol.md section 1.2): `@@ FIND <scope> <regex>`. The first
+Grammar: `@@ FIND <scope> <regex>`. The first
 token is the scope, `.` or a glob such as `src/**/*.py`; the rest of the line
 is a Python regular expression. The regex is compiled by the handler, which
 reports a bad one as `refused`; parsing never touches the file system.
 
-The scope (DESIGN.md 9.2 and 11.1). A scope without wildcards (`*`, `?`,
+The scope. A scope without wildcards (`*`, `?`,
 `[`) is a path: `PathPolicy.resolve` checks it, and it names one file or a
 directory whose files are all searched. A glob is checked by the same
 rules before any file is listed: the text rules (`no_nul`,
@@ -19,14 +19,14 @@ in `.gitignore`; a glob with one is anchored at the root, also when the
 `/` only follows a leading `.` (`./*.py` finds `a.py`, not `src/a.py`); a
 trailing `/` matches directories only. Case is ignored on Windows and
 macOS, as the ignore rules do. A refused scope lists the closest existing
-files and directories in the detail (DESIGN.md 7.2); a path scope that does
+files and directories in the detail; a path scope that does
 not exist is `ok` with no matches and lists them in the summary.
 
 Braces are not glob syntax here: `{` and `}` match only themselves, so
 `src/**/*.{ts,tsx}` selects nothing in an ordinary tree. A scope with a
 `{a,b}` group outside a `[...]` class that selects no file gets
 `BRACE_SCOPE_NOTE` as its summary, which tells the model to send one FIND
-per extension (Windows trial, docs/protocol.md 1.2). When the start
+per extension. When the start
 directory is ignored or a directory link, that note is left out: the
 reason given is the real one, and splitting the FIND would not help.
 
@@ -34,9 +34,9 @@ Which files: those `IgnoreRules.walk` lists below the start directory
 (never ignored, secret or protected-directory files, no directory links),
 at most `[context] max_files`, that the path policy also accepts (so
 `ulak.toml` is not searched), that are text, and not over the size the
-context builder reads whole. The policy check is the one
-`TextFileStore.read` makes, so each file is resolved once (PLAN.md task
-M4.4). A scope that names an ignored file or directory searches nothing
+text builder reads whole. The policy check is the one
+`TextFileStore.read` makes, so each file is resolved once.
+A scope that names an ignored file or directory searches nothing
 and says which rule ignores it.
 
 Matching runs line by line on the redacted text of each file, so a
@@ -49,8 +49,7 @@ the count by that value's line breaks; placeholder text already in the
 file does not), at most `[context] find_max_results`; a long line is cut
 to a window around the first match. In `[redact] mode = "block"` a
 matching line that holds a placeholder for a detected secret is left out
-and counted in the summary, since block mode sends no placeholder (ADR
-0011).
+and counted in the summary, since block mode sends no placeholder.
 
 Limit: Python's `re` has no timeout, so a pathological pattern on a long
 line can take a long time.
@@ -64,9 +63,9 @@ import sys
 import unicodedata
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any, Literal
+from typing import Literal
 
-from ulak.core.context.builder import MAX_OUTLINE_READ_BYTES
+from ulak.core.textfile import MAX_WHOLE_READ_BYTES
 from ulak.core.context.ignore import _is_link
 from ulak.core.policy import _glob_to_regex
 from ulak.core.redact.redactor import PLACEHOLDER_RE
@@ -79,10 +78,9 @@ from ulak.core.types import (
     ToolArgError,
     ToolSpec,
     UlakError,
-    default_from_json,
 )
 from ulak.platform.paths import long_path, strip_decoration
-from ulak.tools import nonblank, take_token
+from ulak.tools import take_token
 from ulak.tools.context import ToolContext, with_close_paths
 from ulak.tools.tree import _directories
 
@@ -104,22 +102,6 @@ BRACE_SCOPE_NOTE = (
     "use one FIND per extension"
 )
 
-JSON_SCHEMA: Mapping[str, Any] = {
-    "type": "object",
-    "properties": {
-        "scope": {
-            "type": "string",
-            "description": (
-                "'.' for the whole repository or a glob such as src/**/*.py; "
-                "braces such as {a,b} are not expanded."
-            ),
-        },
-        "pattern": {"type": "string", "description": "Python regular expression."},
-    },
-    "required": ["pattern"],
-    "additionalProperties": False,
-}
-
 
 def parse_args(argument: str, body: str, hunks: tuple[Hunk, ...]) -> FindInFiles:
     scope, pattern, _ = take_token(argument)
@@ -130,19 +112,6 @@ def parse_args(argument: str, body: str, hunks: tuple[Hunk, ...]) -> FindInFiles
             "FIND expects <scope> <regex>; the scope comes first, use . for the whole repository"
         )
     return FindInFiles(scope=scope, pattern=pattern)
-
-
-def from_json(args: Mapping[str, Any]) -> FindInFiles:
-    # The default conversion would accept a missing pattern as "", a regex that
-    # matches every line; the text grammar cannot produce one.
-    action = default_from_json(args, action_type=FindInFiles)
-    assert isinstance(action, FindInFiles)
-    if "pattern" not in args:
-        raise ToolArgError("FIND: missing argument pattern")
-    return FindInFiles(
-        scope=nonblank("FIND", "scope", action.scope),
-        pattern=nonblank("FIND", "pattern", action.pattern),
-    )
 
 
 def _nfc(text: str) -> str:
@@ -282,7 +251,7 @@ class _Search:
         self.too_large = 0
         self.unreadable = 0
         self.withheld = 0
-        self.limit = max(4 * ctx.files.max_chars + 4, MAX_OUTLINE_READ_BYTES)
+        self.limit = max(4 * ctx.files.max_chars + 4, MAX_WHOLE_READ_BYTES)
         # The walk's lstat sizes of plain regular files: no stat of its own.
         self.sizes = sizes if sizes is not None else {}
 
@@ -504,13 +473,11 @@ SPEC = ToolSpec(
     kind="single_line",
     action_type=FindInFiles,
     modes=frozenset({"ask", "plan", "edit", "auto"}),
+    usage="FIND <scope> <regex>",
     description=(
-        "Search files: the scope is . or a glob (braces such as {a,b} are not expanded, "
-        "so send one FIND per extension), the rest of the line a Python regex."
+        "search; the scope is `.` or one glob such as `src/**/*.py`, the regex is a Python "
+        "one"
     ),
-    example=r"@@ FIND src/**/*.py def \w+_helper",
-    json_schema=JSON_SCHEMA,
     parse_args=parse_args,
     handle=handle,
-    from_json=from_json,
 )

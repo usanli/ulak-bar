@@ -1,11 +1,11 @@
 """TREE: directory tree of the repository or a subdirectory.
 
-Grammar (docs/protocol.md section 1.2): `@@ TREE`, `@@ TREE <path>` or
+Grammar: `@@ TREE`, `@@ TREE <path>` or
 `@@ TREE <path> <depth>`. Without a depth the configured default applies
 (`depth=None`). Native tool arguments are `path` and an optional `depth`.
 
-The handler lists with `RepoMap.tree` (DESIGN.md 9.3: line counts, no
-outlines); without a depth it uses `[context] map_depth`. The listing is
+The handler lists with `RepoMap.tree` (line counts, no
+outlines); without a depth it goes `DEFAULT_DEPTH` levels deep. The listing is
 the detail and the summary is empty. Refusals give the reason as the
 summary (a path policy rule, `missing`, `not_a_directory`) and the message,
 with the closest existing directories for a policy rule or a missing
@@ -13,9 +13,6 @@ directory, as the detail.
 """
 
 from __future__ import annotations
-
-from collections.abc import Mapping
-from typing import Any
 
 from ulak.core.types import (
     Action,
@@ -26,31 +23,12 @@ from ulak.core.types import (
     ToolArgError,
     ToolSpec,
 )
-from ulak.tools import (
-    check_arguments,
-    is_int,
-    nonblank,
-    take_token,
-    text_int,
-)
+from ulak.tools import take_token, text_int
 from ulak.tools.context import ToolContext, with_close_paths
 
-JSON_SCHEMA: Mapping[str, Any] = {
-    "type": "object",
-    "properties": {
-        "path": {
-            "type": "string",
-            "description": "Directory relative to the repository root; '.' for the root.",
-        },
-        "depth": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "Levels to show; omit for the default.",
-        },
-    },
-    "required": [],
-    "additionalProperties": False,
-}
+
+# How deep TREE goes when the model names no depth.
+DEFAULT_DEPTH = 4
 
 
 def _depth(value: int) -> int:
@@ -73,26 +51,6 @@ def parse_args(argument: str, body: str, hunks: tuple[Hunk, ...]) -> ListTree:
     return ListTree(path=path, depth=_depth(text_int("TREE", rest)))
 
 
-def from_json(args: Mapping[str, Any]) -> ListTree:
-    check_arguments("TREE", args, ("path", "depth"), ())
-    path = nonblank("TREE", "path", args.get("path", "."))
-    depth = args.get("depth")
-    if depth is None:
-        return ListTree(path=path)
-    if not is_int(depth):
-        raise ToolArgError(f"TREE: depth must be an integer, got {type(depth).__name__}")
-    assert isinstance(depth, int)
-    return ListTree(path=path, depth=_depth(depth))
-
-
-def to_json(action: Action) -> Mapping[str, Any]:
-    assert isinstance(action, ListTree)
-    data: dict[str, Any] = {"path": action.path}
-    if action.depth is not None:
-        data["depth"] = action.depth
-    return data
-
-
 def _directories(files: list[str]) -> list[str]:
     """Every directory that holds one of `files`, as relative paths."""
     found: dict[str, None] = {}
@@ -106,7 +64,7 @@ def _directories(files: list[str]) -> list[str]:
 def handle(action: Action, ctx: ToolContext) -> ActionResult:
     if not isinstance(action, ListTree):
         raise TypeError(f"TREE cannot handle {type(action).__name__}")
-    depth = action.depth if action.depth is not None else max(1, ctx.config.context.map_depth)
+    depth = action.depth if action.depth is not None else DEFAULT_DEPTH
     shown = action.path.strip().replace("\\", "/")
     try:
         listing = ctx.repo_map.tree(action.path, depth)
@@ -137,11 +95,8 @@ SPEC = ToolSpec(
     kind="single_line",
     action_type=ListTree,
     modes=frozenset({"ask", "plan", "edit", "auto"}),
-    description="Show the directory tree of the repository or of a path, optionally to a depth.",
-    example="@@ TREE src 2",
-    json_schema=JSON_SCHEMA,
+    usage="TREE [<path>] [<depth>]",
+    description="list a folder",
     parse_args=parse_args,
     handle=handle,
-    from_json=from_json,
-    to_json=to_json,
 )

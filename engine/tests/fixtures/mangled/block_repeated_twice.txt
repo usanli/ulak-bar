@@ -1,0 +1,26 @@
+@@ REPLY t11
+The timeout was hard-coded. I made it a parameter with the old value as default.
+
+````
+@@ EDIT src/app/client.py
+@@ SEARCH
+def fetch(url):
+    return urlopen(url, timeout=5).read()
+@@ REPLACE
+def fetch(url, timeout=5):
+    return urlopen(url, timeout=timeout).read()
+@@ END
+````
+
+Here is the same change again so you can copy it in one piece:
+
+````
+@@ EDIT src/app/client.py
+@@ SEARCH
+def fetch(url):
+    return urlopen(url, timeout=5).read()
+@@ REPLACE
+def fetch(url, timeout=5):
+    return urlopen(url, timeout=timeout).read()
+@@ END
+````

@@ -1,0 +1,17 @@
+{
+  "actions": [
+    {
+      "type": "EditFile",
+      "path": "src/app/config.py",
+      "hunks": [
+        {
+          "search": "    text = path.read_text(encoding=\"utf-8\")\n    data = tomllib.loads(path.read_text(encoding=\"utf-8\"))",
+          "replace": "    text = path.read_text(encoding=\"utf-8\")\n    data = tomllib.loads(text)"
+        }
+      ]
+    },
+    {"type": "ListTree", "path": "tests", "depth": 2},
+    {"type": "ReadFile", "path": "tests/test_config.py", "line_range": null}
+  ],
+  "problems": []
+}

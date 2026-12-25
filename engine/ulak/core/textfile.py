@@ -1,4 +1,4 @@
-"""Repository text files: encoding, line endings and BOM (DESIGN 7.5, ADR 0019).
+"""Repository text files: encoding, line endings and BOM.
 
 This module is the only one that reads and writes repository text. A file
 is read as bytes and classified:
@@ -66,6 +66,10 @@ _IN_USE_WINERRORS = (32, 33)
 _CLASSIFY_CHUNK = 1 << 20
 
 _READ_DENIED_HINT = "Check that your user may read the file."
+
+
+# A larger file is classified in chunks and never read whole.
+MAX_WHOLE_READ_BYTES = 8 * 1024 * 1024
 
 
 class TextFileError(UlakError):
@@ -220,7 +224,7 @@ def _classify(rel: str, raw: bytes, fallback: str, max_chars: int) -> TextFile:
 
 
 def _join(new_lines: Sequence[str], template: TextFile, line_map: Sequence[int | None]) -> str:
-    """The new text per ADR 0019: kept terminators, dominant EOL, final newline state."""
+    """The new text: kept terminators, dominant EOL, final newline state."""
     if len(new_lines) != len(line_map):
         raise ValueError(
             f"line_map has {len(line_map)} entries for {len(new_lines)} lines; they must match"

@@ -1,4 +1,4 @@
-"""Matching ladder (DESIGN.md section 7.3, ADR 0006).
+"""Matching ladder.
 
 `find` locates the SEARCH lines of one hunk in the current file lines. It
 tries three levels in order (exact, trailing whitespace ignored, leading
@@ -14,7 +14,7 @@ Similarity ratios (`difflib`) are used only to describe a `not_found`
 failure. They never select a position to edit.
 
 Lines are compared as given: they carry no terminators, and normalising
-the file lines the way docs/protocol.md 1.6 normalises the reply is the
+the file lines the way the parser normalises the reply is the
 caller's job.
 """
 
@@ -25,7 +25,7 @@ import heapq
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from typing import Literal, TypeAlias, get_args
+from typing import Literal, TypeAlias
 
 FailureReason: TypeAlias = Literal[
     "ambiguous",
@@ -39,10 +39,7 @@ FailureReason: TypeAlias = Literal[
     "overlapping",
 ]
 
-FAILURE_REASONS: tuple[str, ...] = get_args(FailureReason)
-
-# DESIGN.md section 7.3, flattened blocks. The exact text is part of the
-# design; tests compare it.
+# A block that a chat flattened. Tests compare the exact text.
 INDENTATION_LOST_MESSAGE = (
     "the block arrived without indentation; resend it inside a four-backtick fence"
 )
@@ -60,7 +57,7 @@ _TOKEN = re.compile(r"\w+|[^\w\s]")
 
 # Leading characters of a line that the `@@` escape treats as blanks: the
 # blanks of a sentinel line plus what the reply normalisation of
-# docs/protocol.md 1.6 removes or turns into a space. The codec's
+# the parser removes or turns into a space. The parser's
 # `escape_content_line` and `unescape_body_line` use the same class, so the
 # escape and the unescape are inverses.
 ESCAPE_LEAD = "[ \t\u00a0\u200b\u200c\u200d\ufeff]*"
@@ -99,7 +96,7 @@ class MatchFailure:
 
 
 def escape_at_line(line: str) -> str:
-    """Escape one file line for the model (docs/protocol.md 1.4).
+    """Escape one file line for the model.
 
     A line whose first non-blank characters are `@@` gets one more `@` in
     front of them, so `@@ END` becomes `@@@ END` and `  @@@ x` becomes
@@ -110,7 +107,7 @@ def escape_at_line(line: str) -> str:
     feed or an ideographic space before `@@` is not blank, and such a line
     is not escaped (it is not a sentinel line either). A zero-width
     character before or between the two `@` signs disappears in the
-    parser's normalisation (docs/protocol.md 1.6), so a line is also
+    parser's normalisation, so a line is also
     escaped when its normalised form needs it, with the extra `@` in front
     of the first `@`.
     """
@@ -126,7 +123,7 @@ def escape_at_line(line: str) -> str:
 def trim_blank_lines(
     search_lines: Sequence[str], replace_lines: Sequence[str]
 ) -> tuple[list[str], list[str]]:
-    """The SEARCH and REPLACE of the blank pass (DESIGN.md section 7.3).
+    """The SEARCH and REPLACE of the blank pass.
 
     The SEARCH loses its `n` leading and `m` trailing blank lines; the
     REPLACE loses `min(n, r)` leading and `min(m, s)` trailing blank lines,
@@ -150,7 +147,7 @@ def trim_blank_lines(
 def find(
     file_lines: Sequence[str], search_lines: Sequence[str], replace_lines: Sequence[str]
 ) -> Match | MatchFailure:
-    """Locate one hunk (DESIGN.md section 7.3).
+    """Locate one hunk.
 
     Raises ValueError when the SEARCH has no non-blank line; the parser
     refuses such a hunk as `malformed` before it reaches the matcher.
@@ -191,50 +188,6 @@ def reindent(lines: Sequence[str], match: Match) -> list[str]:
             line = line[match.dedent :]
         result.append(match.reindent + line)
     return result
-
-
-def apply_match(
-    file_lines: Sequence[str], match: Match, replace_lines: Sequence[str]
-) -> tuple[list[str], list[int | None]]:
-    """Replace the matched region with the re-indented REPLACE lines.
-
-    Returns the new lines and the line map: for each new line the index of
-    the original line whose terminator it keeps, or None for a replaced or
-    inserted line (DESIGN.md section 7.4). For a match with
-    `blank_pass=True`, `replace_lines` must be the trimmed REPLACE from
-    `trim_blank_lines`.
-    """
-    if not 0 <= match.start <= match.end <= len(file_lines):
-        raise ValueError(
-            f"match region {match.start} to {match.end} is outside a file of "
-            f"{len(file_lines)} lines"
-        )
-    new_part = reindent(replace_lines, match)
-    new_lines = [*file_lines[: match.start], *new_part, *file_lines[match.end :]]
-    line_map: list[int | None] = [
-        *range(match.start),
-        *([None] * len(new_part)),
-        *range(match.end, len(file_lines)),
-    ]
-    return new_lines, line_map
-
-
-def closest_region(
-    file_lines: Sequence[str], search_lines: Sequence[str]
-) -> tuple[int, tuple[str, ...], str]:
-    """Describe where the SEARCH comes closest to the file.
-
-    Returns the 1-based start of the closest window of `len(search_lines)`
-    lines, up to twelve lines of it escaped per the `@@` rule, and the
-    first differing pair as "expected: `...` / actual: `...`". For an empty
-    file the start is 1 and there are no lines. Raises ValueError when the
-    SEARCH has no non-blank line, as `find` does.
-    """
-    if all(_is_blank(line) for line in search_lines):
-        raise ValueError("the SEARCH has no non-blank line")
-    start, _, diff = _closest(list(file_lines), list(search_lines))
-    region = file_lines[start : start + min(len(search_lines), CLOSEST_LINES_MAX)]
-    return start + 1, tuple(escape_at_line(line) for line in region), diff
 
 
 # The ladder.
@@ -342,7 +295,7 @@ def _indentation(region: list[str], search: list[str]) -> tuple[bool, str] | str
 def _diagnose(
     file: list[str], search: list[str], replace: list[str], describe: bool
 ) -> MatchFailure:
-    """Why levels 1 to 3 found nothing (DESIGN.md section 7.3)."""
+    """Why levels 1 to 3 found nothing."""
     if sum(1 for line in replace if not _is_blank(line)) >= 2:
         occurrence = _occurrence(file, replace)
         if occurrence is not None:
@@ -357,7 +310,7 @@ def _diagnose(
                     "nothing was changed"
                 ),
             )
-    # Only the SEARCH is mapped (DESIGN.md section 7.3): a file that holds
+    # Only the SEARCH is mapped: a file that holds
     # curly quotes the SEARCH typed straight is not_found, and first_diff
     # shows the real character.
     quoted = [line.translate(_CURLY_QUOTES) for line in search]
@@ -484,7 +437,7 @@ def _closest(file: list[str], search: list[str]) -> tuple[int, int, str]:
         )
 
     candidates = heapq.nsmallest(_CLOSEST_CANDIDATES, range(count), key=cheap_key)
-    # The default autojunk, as DESIGN.md section 7.3 calls it: in a SEARCH of
+    # The default autojunk: in a SEARCH of
     # 200 or more lines, lines that occur in more than 1% of it (blank lines,
     # closing braces) cannot anchor a match, which keeps the ratio from
     # growing quadratically on repetitive text.

@@ -1,4 +1,4 @@
-"""Reversible secret redaction (DESIGN.md section 11.5, ADR 0011).
+"""Reversible secret redaction.
 
 `Redactor.redact(text, origin)` replaces every secret it finds with a
 placeholder `__REDACTED_<rule>_<n>__`, where `n` counts per rule from 1
@@ -113,7 +113,7 @@ _ENTROPY_CANDIDATE_RE = re.compile(
 )
 _HEX_RE = re.compile(r"[0-9a-fA-F]+")
 _BASE64_RE = re.compile(r"[A-Za-z0-9+/=_-]+")
-# The generic_assignment keywords of DESIGN.md section 11.5.
+# The generic_assignment keywords.
 _ENTROPY_KEYWORD_RE = re.compile(_rules.GENERIC_ASSIGNMENT_KEYWORDS, re.IGNORECASE)
 _ALLOW_COMMENT_RE = re.compile("|".join(re.escape(m) for m in ALLOW_COMMENTS))
 _DRIVE_RE = re.compile(r"[A-Za-z]:")

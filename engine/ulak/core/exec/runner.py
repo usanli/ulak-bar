@@ -1,4 +1,4 @@
-"""Command runner, output cleaning and truncation (DESIGN.md 10.3 and 10.5).
+"""Command runner, output cleaning and truncation.
 
 `CommandRunner.run(command)` runs one command line from the repository
 root through the platform shell and returns a `CommandOutput`:
@@ -45,10 +45,10 @@ root through the platform shell and returns a `CommandOutput`:
 - `truncated_for_model` is `truncate_output(output, output_max_chars)`
   with the marker naming "session turn t<N> run <k>". When an output filter
   is set (`[commands] output_filter`, or a check's `filter` passed to
-  `run`), `filter_output` is applied first (DESIGN.md 10.5); `output` and
+  `run`), `filter_output` is applied first; `output` and
   the file always hold the whole output.
 
-The command text itself is kept exactly as given (DESIGN.md 11.5: the
+The command text itself is kept exactly as given (the
 result line uses the command as the model sent it).
 """
 
@@ -73,12 +73,12 @@ from ulak.core.redact import Redactor
 from ulak.core.types import ConfigError, UlakError
 from ulak.platform import fileops, procs
 
-# `[commands] output_max_chars` default (DESIGN.md 14).
+# `[commands] output_max_chars` default.
 DEFAULT_OUTPUT_MAX_CHARS = 12000
 DEFAULT_HEAD_LINES = 20
-# Lines kept before and after each line the output filter matches (DESIGN.md 10.5).
+# Lines kept before and after each line the output filter matches.
 FILTER_CONTEXT_LINES = 2
-# Seconds between SIGTERM and SIGKILL on timeout (DESIGN.md 10.3).
+# Seconds between SIGTERM and SIGKILL on timeout.
 KILL_GRACE_S = procs.KILL_GRACE_S
 # Seconds to wait for the rest of the output once the process tree is ended.
 DRAIN_AFTER_KILL_S = 2.0
@@ -86,11 +86,11 @@ DRAIN_AFTER_KILL_S = 2.0
 # prints without end cannot exhaust memory.
 MAX_CAPTURE_BYTES = 32 * 1024 * 1024
 # How much of the output must be valid UTF-8 before the Windows code page
-# fallback is skipped (DESIGN.md 10.3: "the first 4 KiB").
+# fallback is skipped.
 UTF8_CHECK_BYTES = 4096
 _READ_CHUNK = 65536
 
-# Variables every command gets (DESIGN.md 10.3). CI is deliberately absent:
+# Variables every command gets. CI is deliberately absent:
 # it changes how test runners behave.
 ENV_OVERRIDES: Mapping[str, str] = MappingProxyType(
     {
@@ -107,7 +107,7 @@ ENV_OVERRIDES: Mapping[str, str] = MappingProxyType(
     }
 )
 
-# Set last for every command on Windows (M1.F audit): without it cmd.exe
+# Set last for every command on Windows: without it cmd.exe
 # looks for a program in the current directory, the repository root, before
 # PATH, so a `git.bat` the model created there would run for `git status`.
 # cmd.exe only tests whether the variable exists, so `[commands] env` cannot
@@ -124,7 +124,7 @@ SECRET_ENV_RE = re.compile(r"(?i)(KEY|SECRET|TOKEN|PASSWORD|PASSWD|CREDENTIAL)")
 # The origin label command output is redacted under. The leading "/" makes
 # it absolute, so the redactor never matches it against `[redact]
 # allow_paths` (a pattern such as "**" would otherwise exempt every
-# command's output from the rule table; DESIGN 10.3 redacts all output).
+# command's output from the rule table).
 OUTPUT_ORIGIN = "/<command output>"
 
 _RUN_FILE_RE = re.compile(r"run-(\d+)\.txt")
@@ -147,7 +147,7 @@ class CommandOutput:
     timed_out: bool
     duration_s: float
     output: str  # merged stdout and stderr, ANSI stripped, decoded, redacted
-    truncated_for_model: str  # per DESIGN.md 10.5
+    truncated_for_model: str  # cut to `[commands] output_max_chars`
     full_output_ref: str  # session-relative path of the full output file
 
 
@@ -347,14 +347,14 @@ def windows_invocation(
     """The cmd.exe argument string and the working directory for `command` on Windows.
 
     cmd.exe refuses a UNC working directory and runs in the Windows
-    directory instead (M1.F audit). The root is UNC when it lies on a
+    directory instead. The root is UNC when it lies on a
     mapped network drive (`Path.resolve` turns `H:\\repo` into
     `\\\\server\\share\\repo`) or on a network or WSL path from the start.
     For a mapped drive the directory the user started in (`start`) or one
     of its parents names the root by its drive letter; that form is used.
     Otherwise the command runs after `pushd`, which maps a drive letter for
     the UNC path, from the Windows directory, and `popd` removes that
-    letter afterwards (M1.F review: the mapping outlives cmd.exe, so
+    letter afterwards (the mapping outlives cmd.exe, so
     without `popd` every command would use up one letter). The command's
     exit code is kept across `popd` in `ULAK_EXIT` (`call` expands
     `%^errorlevel%` when it runs, not when the line is read) and returned
@@ -393,15 +393,12 @@ def child_environment(
     *,
     overrides: Mapping[str, str],
     passthrough: Sequence[str],
-    drop: str | None,
     windows: bool | None = None,
 ) -> dict[str, str]:
-    """The environment for a command (DESIGN.md 10.3).
+    """The environment for a command.
 
-    `base` minus the variable named `drop` (the active backend's
-    `api_key_env`; it never passes, not even when listed in `passthrough`)
-    and minus every variable whose name matches `SECRET_ENV_RE` unless it is
-    in `passthrough`; then `ENV_OVERRIDES`, then `overrides` (`[commands]
+    `base` minus every variable whose name matches `SECRET_ENV_RE` unless it
+    is in `passthrough`; then `ENV_OVERRIDES`, then `overrides` (`[commands]
     env`), then on Windows `WINDOWS_ENV_OVERRIDES`. Names compare
     case-insensitively on Windows. `windows` defaults to the platform.
     """
@@ -412,12 +409,9 @@ def child_environment(
         return name.upper() if windows else name
 
     allowed = {norm(name) for name in passthrough}
-    dropped = norm(drop) if drop else None
     env: dict[str, str] = {}
     for name, value in base.items():
         key = norm(name)
-        if key == dropped:
-            continue
         if SECRET_ENV_RE.search(name) and key not in allowed:
             continue
         env[name] = value
@@ -479,8 +473,7 @@ class CommandStartError(UlakError):
 
     `filename` is the program (cmd.exe by its path, `/bin/sh`, or the first
     word of `[commands] shell`); `winerror` is the Windows error code of the
-    failed start, None elsewhere. The CLI reads both to print the request
-    for IT when application control refused the program (DESIGN.md 3.2).
+    failed start, None elsewhere.
     """
 
     def __init__(
@@ -501,7 +494,6 @@ class CommandRunner:
         timeout_s: float,
         env_overrides: Mapping[str, str],
         env_passthrough: Sequence[str],
-        drop_env_var: str | None,
         output_dir: Path,
         redactor: Redactor,
         *,
@@ -513,7 +505,6 @@ class CommandRunner:
         self.timeout_s = timeout_s
         self.env_overrides = dict(env_overrides)
         self.env_passthrough = tuple(env_passthrough)
-        self.drop_env_var = drop_env_var
         self.output_dir = Path(output_dir)
         self.redactor = redactor
         self.output_max_chars = output_max_chars
@@ -550,7 +541,6 @@ class CommandRunner:
             os.environ,
             overrides=self.env_overrides,
             passthrough=self.env_passthrough,
-            drop=self.drop_env_var,
         )
         start = time.monotonic()
         deadline = start + limit

@@ -1,7 +1,7 @@
 """Secret detection rule table and the never-send file list.
 
-DESIGN.md section 11.5 and ADR 0011. The table is seeded from the public rule
-sets of gitleaks (MIT) and detect-secrets (Apache-2.0); see docs/CREDITS.md.
+The table is seeded from the public rule
+sets of gitleaks (MIT) and detect-secrets (Apache-2.0); see NOTICE.md.
 TruffleHog patterns are not used.
 
 Each `Rule` is one compiled pattern. A rule name with several patterns appears
@@ -33,7 +33,7 @@ from dataclasses import dataclass
 RULES_VERSION = "2026-10-26.3"
 
 
-# The secret-like keywords of `generic_assignment`, DESIGN.md section 11.5.
+# The secret-like keywords of `generic_assignment`.
 # The redactor reuses them for its long-line opener and the entropy rule.
 GENERIC_ASSIGNMENT_KEYWORDS = (
     r"api[_-]?key|apikey|secret[_-]?access[_-]?key|secret[_-]?key|access[_-]?key"
@@ -77,7 +77,7 @@ class Rule:
     keyword: str | None
 
 
-# Never-send file patterns, DESIGN.md section 11.5. Plain names are matched
+# Never-send file patterns. Plain names are matched
 # case-insensitively on the final path segment; patterns with "/" are globs on
 # the path. Matching lives in ulak/core/policy.py and ulak/core/context/ignore.py.
 SECRET_FILE_PATTERNS: tuple[str, ...] = (
@@ -393,7 +393,7 @@ _GENERIC_RULES = frozenset(
 
 _REDACTION_PLACEHOLDER = re.compile(r"__REDACTED_[a-z0-9_]{1,64}_\d{1,9}__")
 
-# The placeholder filter of DESIGN.md section 11.5 for the generic rules:
+# The placeholder filter for the generic rules:
 # words only, or a template.
 _PLACEHOLDER_WORDS = re.compile(r"[A-Za-z_.-]+")  # your_api_key, settings.SECRET
 _PLACEHOLDER_FULL = re.compile(

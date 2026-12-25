@@ -1,0 +1,17 @@
+@@ REPLY t15
+The legacy module is no longer needed, so I switched the import and removed it.
+
+````
+@@ EDIT src/app/main.py
+@@ REPLACE
+from app.text import slugify
+@@ SEARCH
+from app.legacy import slugify
+@@ END
+````
+
+````
+@@ DELETE src/app/legacy.py
+````
+
+Should I also remove the `legacy` entry from `setup.cfg`?

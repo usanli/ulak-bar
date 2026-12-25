@@ -1,4 +1,4 @@
-"""Platform path helpers for the path sandbox (DESIGN.md section 11.1).
+"""Platform path helpers for the path sandbox.
 
 Decoration stripping, Windows reserved names, the long path prefix and the
 case collision check. The rules themselves are applied by

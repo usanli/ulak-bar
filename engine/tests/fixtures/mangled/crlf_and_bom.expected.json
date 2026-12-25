@@ -1,0 +1,21 @@
+{
+  "actions": [
+    {
+      "type": "EditFile",
+      "path": "src/app/greet.py",
+      "hunks": [
+        {
+          "search": "GREETINGS = {\n    \"en\": \"Hello\",\n}",
+          "replace": "GREETINGS = {\n    \"en\": \"Hello\",\n    \"tr\": \"Merhaba, dünya; şğüİöçı\",\n}"
+        }
+      ]
+    },
+    {
+      "type": "CreateFile",
+      "path": "tests/test_greet.py",
+      "content": "import unittest\n\nfrom app.greet import GREETINGS\n\n\nclass GreetTest(unittest.TestCase):\n    def test_turkish(self):\n        self.assertEqual(GREETINGS[\"tr\"], \"Merhaba, dünya; şğüİöçı\")\n"
+    },
+    {"type": "ReadFile", "path": "src/app/main.py", "line_range": [1, 40]}
+  ],
+  "problems": []
+}

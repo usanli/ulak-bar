@@ -1,0 +1,39 @@
+@@ REPLY t10
+I updated the install section of the usage guide and added the reply example the issue asked for.
+
+````markdown
+@@ EDIT docs/usage.md
+@@ SEARCH
+## Install
+
+```bash
+pip install app
+```
+@@ REPLACE
+## Install
+
+```bash
+python -m pip install app
+```
+
+To check the install:
+
+```bash
+app --version
+```
+@@ END
+````
+
+````markdown
+@@ CREATE docs/reply-example.md
+# Reply example
+
+A reply that finishes the task:
+
+```text
+@@@ DONE
+All tests pass.
+@@@ END
+```
+@@ END
+````

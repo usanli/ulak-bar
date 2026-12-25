@@ -1,4 +1,4 @@
-"""Regular-expression outlines for the repository map (DESIGN.md section 9.3, ADR 0014).
+"""Regular-expression outlines for the repository map.
 
 `outline(rel, lines)` returns one short entry per definition found, such as
 `def main`, `class App` or `## Install`, in file order. `language_of(rel,

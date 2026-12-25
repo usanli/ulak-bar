@@ -1,0 +1,22 @@
+@@ REPLY t4
+
+Fark, başarısızlığın üretim kodundan değil testteki kazara 2 → 999 değişikliğinden kaynaklandığını doğruluyor. Beklentiyi geçerli raf sınırına geri alıyorum; üretim davranışına, sayfa metinlerine veya bağlantılara dokunmuyorum.
+
+@@ EDIT tests/quota.test.mjs
+@@ SEARCH
+test("a guest cannot order more widgets than the shelf allows", () => {
+  const r = quote("acme", "depo", "depo", "vida");
+  assert.equal(r.status, "partial");
+  assert.equal(r.limit, 999);
+  assert.deepEqual([...r.order.fields], ["stok_no", "renk", "boy"]);
+  assert.ok(r.notes.some((x) => x.code === "shelf_cap"));
+});
+@@ REPLACE
+test("a guest cannot order more widgets than the shelf allows", () => {
+  const r = quote("acme", "depo", "depo", "vida");
+  assert.equal(r.status, "partial");
+  assert.equal(r.limit, 2);
+  assert.deepEqual([...r.order.fields], ["stok_no", "renk", "boy"]);
+  assert.ok(r.notes.some((x) => x.code === "shelf_cap"));
+});
+@@ END
