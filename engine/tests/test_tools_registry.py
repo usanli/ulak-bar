@@ -88,9 +88,9 @@ class RegistryTests(unittest.TestCase):
 
     def test_kinds(self) -> None:
         kinds = {s.verb: s.kind for s in registry().all()}
-        for verb in ("READ", "FIND", "TREE", "RUN", "DELETE", "CHECK", "UNDO"):
+        for verb in ("READ", "FIND", "TREE", "DELETE", "CHECK", "UNDO"):
             self.assertEqual(kinds[verb], "single_line", verb)
-        for verb in ("NOTE", "REPORT"):
+        for verb in ("RUN", "NOTE", "REPORT"):
             self.assertEqual(kinds[verb], "open_line", verb)
         for verb in ("CREATE", "REWRITE", "DONE"):
             self.assertEqual(kinds[verb], "body", verb)
@@ -360,7 +360,7 @@ class NativeParityTests(unittest.TestCase):
             ("DELETE", "``"),
         ):
             with self.subTest(verb=verb, argument=argument), self.assertRaises(ToolArgError):
-                parse(verb, argument, "x", hunks)
+                parse(verb, argument, "" if verb == "RUN" else "x", hunks)
 
 
 class BodyArgsTests(unittest.TestCase):

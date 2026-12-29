@@ -986,6 +986,42 @@ class DamageTests(unittest.TestCase):
         reply = parse(lines("@@ CREATE a", "x", "@@ END", "y", "@@ END", "z", "@@ END"))
         self.assertEqual(block_kinds(reply), ["suspect_early_end", "malformed"])
 
+    def test_a_command_of_several_lines(self) -> None:
+        here = "cat > a.md <<'EOF'\n# Title\n\n```\ncode's\n```\nEOF"
+        python = "python3 -c '\nimport sys\nprint(1)\n'"
+        commit = "git commit -m \"$(cat <<'EOF'\nIt's (done\nEOF\n)\""
+        for command in (here, python, commit, "make \\\n  test", "ls |\nwc -l", "(cd a\nls)"):
+            for before, after in (
+                ("Ok.\n````\n@@ REPLY t1\n", "\n````\nBye."),
+                ("@@ REPLY t1\n", ""),
+                ("@@ REPLY t1\n", "\n\nBye."),
+                ("@@ REPLY t1\n", "\n@@ END"),
+                ("````\n@@ REPLY t1\n", "\n@@ END\n````"),
+                ("````\n@@ REPLY t1\n", "\n@@ READ a\n````"),
+            ):
+                with self.subTest(command=command, after=after):
+                    reply = parse(f"{before}@@ RUN {command}{after}")
+                    self.assertEqual(kinds(reply), [])
+                    self.assertEqual(plain(reply.actions[0]), RunCommand(command=command))
+        reply = parse("````\n@@ REPLY t1\n@@ RUN cd a\nmake\n@@ END\n````")
+        self.assertEqual(plain(reply.actions[0]), RunCommand(command="cd a\nmake"))
+        reply = parse("````\n@@ REPLY t1\n@@ RUN\ncd a\nmake\n@@ END\n````")
+        self.assertEqual(plain(reply.actions[0]), RunCommand(command="cd a\nmake"))
+
+    def test_a_command_is_never_run_in_part(self) -> None:
+        for block, kind in (
+            ("@@ RUN cat <<'EOF'\none", "truncated"),
+            ("@@ RUN python -c '\nprint(1)", "truncated"),
+            ("@@ RUN cd a\nmake", "malformed"),
+        ):
+            with self.subTest(block=block):
+                reply = parse(f"````\n@@ REPLY t1\n{block}\n````")
+                self.assertEqual((kinds(reply), reply.actions), ([kind], ()))
+        for command in ("echo $((1<<2))", "echo it\\'s # don't", "cat <<<'a b'", "echo ')'"):
+            with self.subTest(command=command):
+                reply = parse(f"Ok\n@@ REPLY t1\n@@ RUN {command}\nBye.")
+                self.assertEqual(plain(reply.actions[0]), RunCommand(command=command))
+
     def test_stray_end_looks_past_sentinels_without_end(self) -> None:
         # P 1.7: "preceded by non-blank prose since the last closed block".
         # A single-line verb, REPLY, WAITING, a stray section line or an
@@ -1003,7 +1039,7 @@ class DamageTests(unittest.TestCase):
         self.assertEqual(kinds(reply), ["suspect_early_end"])
         self.assertEqual(reply.actions, (ReadFile(path="b.py", block_index=2),))
         # Blank lines only between: the stray END is malformed, the block is kept.
-        reply = parse(lines("@@ REPLY t1", "@@ CREATE a", "x", "@@ END", "@@ RUN ls", "", "@@ END"))
+        reply = parse(lines("@@ REPLY t1", "@@ CREATE a", "x", "@@ END", "@@ READ ls", "", "@@ END"))
         self.assertEqual(kinds(reply), ["malformed"])
         self.assertEqual(len(reply.actions), 2)
         # The prose before a malformed stray END still counts for a later one.
@@ -1065,7 +1101,7 @@ class DamageTests(unittest.TestCase):
                 "@@ END",
                 "@@ CREATE b",
                 "y",
-                "@@ RUN ls",
+                "@@ READ ls",
                 "",
                 "@@ END",
             )

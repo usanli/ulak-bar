@@ -457,13 +457,19 @@ private struct Question: View {
         (self.prompt, self.answer, self.stopAsking) = (prompt, answer, stopAsking)
     }
 
+    /// The lines the question takes, each wrapped at about 38 characters.
+    private var rows: Int {
+        prompt.text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+            .reduce(0) { $0 + $1.count / 38 + 1 }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             ScrollView {
                 Text(prompt.text).font(.system(size: 11.5, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
             }
-            .frame(height: min(180, CGFloat(20 + prompt.text.count / 38 * 15)))
+            .frame(height: min(180, CGFloat(20 + rows * 15)))
             HStack {
                 ForEach(ApprovalPanel.ordered(prompt.letters), id: \.self) { letter in
                     Button(ApprovalPanel.title(letter)) { answer(letter) }

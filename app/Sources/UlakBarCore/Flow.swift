@@ -86,6 +86,11 @@ public struct Flow {
     /// The turn the chat still answers to after `done`, and the commands it sent last.
     private var last: (turn: String, commands: [Substring])?
 
+    /// The commands ulak got last.
+    private var sent: [Substring] = []
+    /// A reply to an earlier text came, and the open one was placed again.
+    private var reminded = false
+
     /// A text of the app itself for the chat, below the open request or alone.
     private struct Extra {
         var text: String
@@ -172,6 +177,7 @@ public struct Flow {
             let key = "\(new.session?.id ?? "") \(relay.turnId) \(relay.part) \(request)"
             if key != placed {
                 placed = key
+                reminded = false
                 asked = false
                 replied = false
                 finishing = false
@@ -262,17 +268,29 @@ public struct Flow {
             if turn == last.turn { text = ReplyText.answering(relay.turnId, text) }
         }
         if turn != relay.turnId && turn != last?.turn {
-            // The chat has not seen the open text yet: that one goes first.
-            detail = Flow.olderReply
-            return press()
+            // A chat that counts by itself can be ahead; then no text it could wait for exists.
+            // And one that has the open text and still names an older one has miscounted:
+            // the same text once more would go on for ever.
+            let ahead = Flow.number(turn) - Flow.number(relay.turnId)
+            let miscounted = reminded && light == .reply && commands != sent
+            guard (1...5).contains(ahead) || miscounted else {
+                detail = Flow.olderReply
+                let effects = press()
+                reminded = true
+                return effects
+            }
+            text = ReplyText.answering(relay.turnId, text)
         }
         finishing = ReplyText.isDone(text)
         last = finishing ? (turn, commands) : nil
+        sent = commands
         extra = nil
         replied = true
         light = .working
         return [.command("reply", ["text": text])]
     }
+
+    private static func number(_ turn: String) -> Int { Int(turn.dropFirst()) ?? 0 }
 
     /// The user's one button: the open text once more, or go on after a stop.
     public mutating func press() -> [Effect] {

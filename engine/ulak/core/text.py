@@ -152,7 +152,9 @@ def argument(action: Action) -> str:
     if isinstance(action, ListTree):
         return action.path if action.depth is None else f"{action.path} {action.depth}"
     if isinstance(action, RunCommand):
-        return " ".join(action.command.split())
+        first, *more = action.command.splitlines() or [""]
+        first = " ".join(first.split())
+        return f"{first} ... ({len(more) + 1} lines)" if more else first
     if isinstance(action, SaveNote):
         text = action.text if len(action.text) <= MAX_NOTE_SHOWN else action.text[:MAX_NOTE_SHOWN] + "..."
         return f"forget {text}" if action.forget else text

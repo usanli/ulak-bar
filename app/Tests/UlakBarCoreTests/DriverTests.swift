@@ -218,6 +218,39 @@ func notesAndReportsAreAnswered() async throws {
     try await until("the second report") { clipboard.contains("REPORT: 4 replies so far") }
 }
 
+/// What a chat really sent: a here-document, then notes and a program, then a number too high.
+@MainActor
+@Test(.enabled(if: launcher != nil))
+func longCommandsRunWholeAndTheChatDoesNotFallBack() async throws {
+    let files = FileManager.default
+    let base = files.temporaryDirectory.appendingPathComponent("ulak-bar-test-\(UUID().uuidString)")
+    defer { try? files.removeItem(at: base) }
+    let project = base.appendingPathComponent("p")
+    try files.createDirectory(at: project.appendingPathComponent(".git"), withIntermediateDirectories: true)
+    var environment = ProcessInfo.processInfo.environment
+    environment["ULAK_CONFIG_DIR"] = base.appendingPathComponent("config").path
+    var clipboard = ""
+    let driver = Driver()
+    driver.place = { clipboard = $0 }
+    defer { driver.stop() }
+    driver.open(project.path, mode: .auto, command: [launcher!], environment: environment, home: base)
+    try await until("first request") { clipboard.hasPrefix("# ulak t1") }
+    driver.pasted()
+    driver.copied("@@ REPLY t1\n@@ RUN cat > h.md <<'HANDOFF'\n# Devir\n\nBitti\nHANDOFF")
+    try await until("the file") { clipboard.hasPrefix("# ulak t2") }
+    let written = try String(contentsOf: project.appendingPathComponent("h.md"), encoding: .utf8)
+    #expect(written == "# Devir\n\nBitti\n")
+    driver.pasted()
+    driver.copied("````\n@@ REPLY t2\n@@ NOTE bir\n@@ NOTE iki\n@@ RUN sh -c '\necho uzun\n'\n````")
+    try await until("the long command") { driver.flow.light == .approval || clipboard.hasPrefix("# ulak t3") }
+    if driver.flow.light == .approval { driver.answer("y") }
+    try await until("its results") { clipboard.hasPrefix("# ulak t3") }
+    #expect(clipboard.contains("uzun") && clipboard.contains("NOTE iki: kept"))
+    driver.pasted()
+    driver.copied("````\n@@ REPLY t4\n@@ REPORT\n````")
+    try await until("the report") { clipboard.contains("REPORT: 3 replies so far") }
+}
+
 @Test func limitsFollowTheInputLength() throws {
     #expect(Sizes.fitting(57_600).map(\.value) == [11_500, 43_200])
     #expect(Sizes.fitting(8_000).map(\.value) == [1_600, 6_000])

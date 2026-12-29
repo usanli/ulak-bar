@@ -330,15 +330,16 @@ class CommandPolicyTests(unittest.TestCase):
             with self.subTest(arg=arg):
                 self.assertEqual(p.decide("git log --oneline -n 5 " + arg), "confirm")
 
-    def test_newline_denied(self) -> None:
+    def test_line_breaks(self) -> None:
         p = policy(allow=("python -m pytest*", "git status"), session_allow={"git status"})
         self.assertDecisions(
             p,
             {
-                "git status\nrm -rf .": "deny",
+                "git status\nrm -rf .": "confirm",
+                "python -m pytest\nmake": "confirm",
                 "git status\r\nrm -rf .": "deny",
                 "git status\rrm -rf .": "deny",
-                "git status\n": "deny",
+                "git status\n": "allow",
                 "python -m pytest\u2028rm x": "deny",
                 "python -m pytest\x85rm x": "deny",
                 "python -m pytest\x0brm x": "deny",
@@ -363,10 +364,12 @@ class CommandPolicyTests(unittest.TestCase):
         # Entries loaded from a saved session are matched after normalising.
         p2 = policy(allow=(), session_allow={"make   check"})
         self.assertEqual(p2.decide("make check"), "allow")
-        # A command with a line break is never stored.
+        # Every line of a command counts.
         p.allow_for_session("make test\nrm -rf .")
-        self.assertEqual(p.decide("make test\nrm -rf ."), "deny")
-        self.assertNotIn("make test\nrm -rf .", shared)
+        self.assertEqual(p.decide("make test\nrm -rf ."), "confirm")
+        p.allow_for_session("make a\n  make b")
+        self.assertEqual(p.decide("make a\n  make b"), "allow")
+        self.assertEqual(p.decide("make a\nmake b"), "confirm")
 
     def test_whitespace_normalised(self) -> None:
         p = policy(allow=("git  status", "python -m pytest *"))
@@ -1009,7 +1012,7 @@ class CommandPolicyTests(unittest.TestCase):
 
     def test_explain_names_the_rule(self) -> None:
         p = policy(allow=("python -m pytest*", "git status"))
-        self.assertIn("one command per RUN line", p.explain("a\nb"))
+        self.assertIn("line break", p.explain("a\rb"))
         self.assertIn("rm (deletes files)", p.explain("python -m pytest rm"))
         self.assertIn("git argument", p.explain("git log --oneline -n 5 -p"))
         self.assertIn("python -m pytest*", p.explain("python -m pytest -q"))

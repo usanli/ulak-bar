@@ -262,6 +262,8 @@ class ToolSpec:
     parse_args: Callable[[str, str, tuple[Hunk, ...]], Action]
     # None for the commands that write files: `Applier` takes those of a reply together.
     handle: Callable[[Action, ToolContext], ActionResult] | None = None
+    # For "open_line" without `@@ END`: whether the text so far needs the next line too.
+    goes_on: Callable[[str], bool] | None = None
 
 
 @dataclass

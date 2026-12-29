@@ -1009,7 +1009,7 @@ class RunHandlerTests(RunHandlerCase):
     def test_run_denied_refused_without_asking(self) -> None:
         ctx = self.context(recording=self.output())
         self.answer = True
-        result = run_tool.handle(RunCommand(command="make test\nrm -rf x"), ctx)
+        result = run_tool.handle(RunCommand(command="make test\rrm -rf x"), ctx)
         self.assertEqual(result.status, "refused")
         self.assertIn("line break", result.summary)
         self.assertEqual(self.prompts, [])

@@ -28,6 +28,8 @@ class AsksInMostTest(unittest.TestCase):
             "python -c 'print(1)'",
             "git add -A",
             "git commit -m x",
+            "cat > a.md <<'EOF'\nhello\nEOF",
+            "python3 -c '\nprint(1)\n'",
         ):
             with self.subTest(command=command):
                 self.assertFalse(self.policy.asks_in_most(command))
@@ -35,6 +37,10 @@ class AsksInMostTest(unittest.TestCase):
     def test_what_deletes_leaves_or_cannot_be_undone_asks(self) -> None:
         for command in (
             "rm -rf build",
+            "make\nrm -rf build",
+            "make\nr\\\nm -rf build",
+            "git push \\\n  --force",
+            "make # \\\nrm -rf build",
             "npm install && rm -rf src",
             "npm publish",
             "yarn publish",

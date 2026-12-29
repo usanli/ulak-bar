@@ -164,7 +164,7 @@ class _Tail:
 
 @dataclass
 class _OpenLine:
-    """An `open_line` command (NOTE, REPORT) and the lines below it so far.
+    """An `open_line` command (RUN, NOTE, REPORT) and the lines below it so far.
 
     Models close every command with `@@ END`, or write the text of a note
     below the command. Both are taken as they are meant.
@@ -196,6 +196,10 @@ class _Parser:
         # The last command was an `open_line` one and nothing came after it:
         # an `@@ END` below the fence belongs to it.
         self.end_allowed = False
+        # The fence around the block, None when it was lost or not copied.
+        self.around: str | None = None
+        # The reply starts with a command: only the block was copied.
+        self.block_only = False
 
     # Problems
 
@@ -234,6 +238,8 @@ class _Parser:
         lines = text.split("\n")
         if lines[-1] == "":
             lines.pop()  # the text ended with a newline, or was empty
+        first = next((line for line in lines if not _blank(line)), "")
+        self.block_only = SENTINEL.match(first) is not None
         for number, line in enumerate(lines, 1):
             self._line(number, line)
         self._close_line()
@@ -275,32 +281,83 @@ class _Parser:
         opened = self.open_line
         assert opened is not None
         if match is not None:
-            ended = match.group(1) == _END
+            # Text between an earlier block's END and this command says that the block was
+            # closed early by a line of its own body: this END is that block's.
+            early = self.tail is not None and self.tail.prose
+            ended = match.group(1) == _END and not early
             self._close_line(ended=ended)
             return ended
-        if FENCE.match(line) is not None:
+        fence = FENCE.match(line)
+        if fence is not None and not self._inside(opened, fence.group(1)):
             self._close_line()
             self.end_allowed = True
             return False
         opened.lines.append(line)
         return True
 
+    def _inside(self, opened: _OpenLine, marker: str) -> bool:
+        """Whether a fence line belongs to a command, as in a here-document of Markdown."""
+        closes = marker[0] == self.around[0] and len(marker) >= len(self.around) if (
+            self.around is not None
+        ) else len(marker) > 3
+        goes_on = opened.block.spec.goes_on
+        if closes or goes_on is None:
+            return False
+        return goes_on("\n".join([opened.block.argument, *opened.lines]))
+
+    def _needed(self, opened: _OpenLine) -> int | None:
+        """How many lines below a command without `@@ END` belong to it; None: it was refused."""
+        body, block = opened.lines, opened.block
+        goes_on = block.spec.goes_on
+        count = 0
+        if goes_on is None:
+            if not block.argument:
+                while count < len(body) and not _blank(body[count]):
+                    count += 1
+            return count
+        text = block.argument
+        while count < len(body) and (not text.strip() or goes_on(text)):
+            text += "\n" + unescape_body_line(body[count])
+            count += 1
+        if any(not _blank(line) for line in body[:count]) and goes_on(text):
+            self._refuse(
+                block,
+                "truncated",
+                "a quote, bracket or here-document of the command is not closed; it was not run",
+                opened.number,
+                "resend the whole command and end it with `@@ END`",
+            )
+            return None
+        if (
+            (self.around is not None or self.block_only)
+            and count < len(body)
+            and not _blank(body[count])
+        ):
+            self._refuse(
+                block,
+                "malformed",
+                "there is more text below the command; it was not run",
+                opened.number,
+                "end a command of several lines with `@@ END`, or write one `@@ RUN` for each",
+            )
+            return None
+        return count
+
     def _close_line(self, *, ended: bool = False) -> None:
         """Build the open `open_line` command.
 
         With `@@ END` all lines above it belong to the command. Without it,
-        only the first paragraph does, and only when the command's own line
-        says nothing; the rest is ordinary talk.
+        those it needs (`goes_on`), or the first paragraph when the command's
+        own line says nothing; the rest is ordinary talk.
         """
         opened, self.open_line = self.open_line, None
         if opened is None:
             return
         body = opened.lines
         if not ended:
-            count = 0
-            if not opened.block.argument:
-                while count < len(body) and not _blank(body[count]):
-                    count += 1
+            count = self._needed(opened)
+            if count is None:
+                return
             body, rest = body[:count], body[count:]
             self.prose.extend(rest)
             if self.tail is not None and any(not _blank(line) for line in rest):
@@ -486,6 +543,7 @@ class _Parser:
         elif verb == _REPLY:
             if self.reply_line is None:
                 self.reply_line = number
+                self.around = fence
                 self.reply_to = normalise_reply_id(argument)
             else:
                 self._problem(

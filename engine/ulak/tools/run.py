@@ -1,7 +1,9 @@
 """RUN: run a shell command in the repository root.
 
 Grammar: `@@ RUN <command>`; the rest of the
-line is the command, kept as written. The protocol layer does not judge
+line is the command, kept as written. It may go on below, up to `@@ END`;
+without that, as far as an open quote or here-document needs
+(`shell_lines`). The protocol layer does not judge
 commands; the command policy does.
 
 `handle` asks `CommandPolicy` first:
@@ -33,6 +35,7 @@ directory.
 from __future__ import annotations
 
 from ulak.core.exec.runner import CommandOutput
+from ulak.core.shell_lines import goes_on
 from ulak.core.types import (
     Action,
     ActionResult,
@@ -46,7 +49,7 @@ from ulak.tools.context import ToolContext
 
 
 def parse_args(argument: str, body: str, hunks: tuple[Hunk, ...]) -> RunCommand:
-    command = argument.strip()
+    command = f"{argument}\n{body}".strip()
     if not command:
         raise ToolArgError("RUN needs a command")
     return RunCommand(command=command)
@@ -101,11 +104,15 @@ def _outcome(output: CommandOutput, timeout_s: float) -> str:
 
 SPEC = ToolSpec(
     verb="RUN",
-    kind="single_line",
+    kind="open_line",
     action_type=RunCommand,
     modes=frozenset({"edit", "auto"}),
     usage="RUN <command>",
-    description="run a shell command in the project folder",
+    description=(
+        "run a shell command in the project folder. One of several lines ends with `@@ END`; "
+        "to write a file use CREATE instead"
+    ),
     parse_args=parse_args,
     handle=handle,
+    goes_on=goes_on,
 )

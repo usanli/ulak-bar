@@ -74,6 +74,32 @@ private func started() -> Flow {
     #expect(flow.detail == Flow.olderReply)
 }
 
+@Test func aChatThatCountsAheadIsAnswered() {
+    var flow = started()
+    flow.pasted()
+    #expect(
+        flow.copied("@@ REPLY t3\n@@ REPORT") == [.command("reply", ["text": "@@ REPLY t1\n@@ REPORT"])])
+    _ = flow.receive(waiting("t2"))
+    // Far ahead is another chat.
+    #expect(flow.copied("@@ REPLY t18\n@@ READ a.py") == [.place("# ulak t2 1")])
+}
+
+@Test func theSameTextIsNotPlacedForEver() {
+    var flow = started()
+    _ = flow.copied("@@ REPLY t1\n@@ READ a.py")
+    _ = flow.receive(waiting("t2"))
+    flow.pasted()
+    #expect(flow.copied("@@ REPLY t1\n@@ REPORT") == [.place("# ulak t2 1")])
+    // Not pasted yet: the chat cannot know it.
+    #expect(flow.copied("@@ REPLY t1\n@@ REPORT") == [.place("# ulak t2 1")])
+    flow.pasted()
+    // What was carried out already is not done again.
+    #expect(flow.copied("@@ REPLY t1\n@@ READ a.py") == [.place("# ulak t2 1")])
+    flow.pasted()
+    #expect(
+        flow.copied("@@ REPLY t1\n@@ REPORT") == [.command("reply", ["text": "@@ REPLY t2\n@@ REPORT"])])
+}
+
 @Test func afterThePasteTheUserMayTalkOrCopyACommand() {
     var flow = started()
     flow.pasted()

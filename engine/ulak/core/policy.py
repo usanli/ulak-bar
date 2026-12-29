@@ -857,9 +857,9 @@ _GIT_CONFIRM_SHORT = frozenset(
     [a[1] for a in GIT_CONFIRM_ARGS if len(a) == 2] + ["u", "U", "c", "C", "L", "G", "S", "I"]
 )
 
-# Every character `str.splitlines` treats as a line boundary. A command must
-# be one line (one command per RUN line).
-_LINE_BREAKS = frozenset("\n\r\v\f\x1c\x1d\x1e\x85\u2028\u2029")
+# Every character `str.splitlines` treats as a line boundary, but the line feed:
+# a command may have several lines, each checked as a command of its own.
+_LINE_BREAKS = frozenset("\r\v\f\x1c\x1d\x1e\x85\u2028\u2029")
 
 # Only spaces and tabs are collapsed: other white space (a no-break space)
 # is not a separator for the shell, so it must not make two strings equal.
@@ -1206,6 +1206,9 @@ def _has_line_break(command: str) -> bool:
 
 
 def _normalise_command(command: str) -> str:
+    if "\n" in command:
+        # Blanks count in a here-document and in a quoted program.
+        return command.strip()
     return _SPACE_RUN.sub(" ", command).strip(" \t")
 
 
@@ -1239,6 +1242,20 @@ def _shell_may_rewrite(text: str) -> bool:
             return True
     # An unterminated quote: the shell refuses it, the user can decide.
     return bool(quote)
+
+
+def _lines_segments(text: str) -> list[list[str]]:
+    """`_segments` of every line, and of the lines a backslash joins.
+
+    Both, because the shell joins them in some places and not in others (a
+    comment). The words of a here-document or of a quoted program count too:
+    that asks once too often rather than once too little.
+    """
+    found = [segment for line in text.split("\n") for segment in _segments(line)]
+    if "\\\n" in text:
+        for line in text.replace("\\\n", "").split("\n"):
+            found.extend(_segments(line))
+    return found
 
 
 def _segments(text: str) -> list[list[str]]:
@@ -1904,7 +1921,7 @@ class CommandPolicy:
         text = _normalise_command(command)
         if not text:
             return None
-        return _CommandIndex(_segments(text))
+        return _CommandIndex(_lines_segments(text))
 
     def _phrase_reason(self, index: _CommandIndex) -> str | None:
         """The always-confirm entry `index` holds, as the marks name it."""
@@ -1919,7 +1936,7 @@ class CommandPolicy:
         """Allow this exact command (after whitespace normalisation) for the session.
 
         The always-confirm list and the git confirm arguments still apply. A
-        command with a line break is not stored; `decide` denies it anyway.
+        command with a carriage return is not stored; `decide` denies it anyway.
         """
         if _has_line_break(command):
             return
@@ -1929,11 +1946,11 @@ class CommandPolicy:
 
     def _evaluate(self, command: str) -> tuple[CommandDecision, str]:
         if _has_line_break(command):
-            return "deny", "the command contains a line break; send one command per RUN line"
+            return "deny", "the command contains a line break that is not a line feed"
         text = _normalise_command(command)
         if not text:
             return "deny", "the command is empty"
-        index = _CommandIndex(_segments(text))
+        index = _CommandIndex(_lines_segments(text))
         for entry, reason, words in self._phrases:
             if index.phrase_in(words):
                 label = reason or "on the [commands] always_confirm list"
@@ -1943,7 +1960,7 @@ class CommandPolicy:
             return "confirm", git_reason
         if text in self._exact:
             return "allow", "on the allowlist"
-        if not _shell_may_rewrite(text):
+        if "\n" not in text and not _shell_may_rewrite(text):
             for glob, pieces in self._globs:
                 if _glob_matches(pieces, text):
                     return "allow", f"matches the allowlist entry {glob!r}"
