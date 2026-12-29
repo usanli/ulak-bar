@@ -6,7 +6,7 @@ import os
 import sys
 import unittest
 
-from tests.support.machine import MachineRepo, MachineTestCase, give
+from tests.support.machine import MachineRepo, MachineTestCase, give, raw
 from ulak.core import notes
 from ulak.core.loop import Finished, Prepared
 from ulak.core.session import Session
@@ -24,11 +24,12 @@ class NoteTests(MachineTestCase):
         repo.start()
         return repo.text()
 
-    def test_a_note_ends_the_reply_and_starts_the_next_chat(self) -> None:
+    def test_a_note_is_answered_and_starts_the_next_chat(self) -> None:
         repo = self.repo(files={"a.py": "x = 1\n"})
         machine = repo.start()
         self.assertNotIn("## Notes", repo.text())
-        self.assertIsInstance(give(machine, "@@ NOTE Leave legacy/ alone\n"), Finished)
+        self.assertIsInstance(give(machine, "@@ NOTE Leave legacy/ alone\n"), Prepared)
+        self.assertIn("NOTE Leave legacy/ alone: kept for later chats", repo.text())
         whole = self.another_chat(repo)
         self.assertIn("## Notes\nWhat you noted for later in earlier chats:\n- Leave legacy/ alone\n", whole)
         self.assertEqual(repo.read(".ulak/notes.md"), "- Leave legacy/ alone\n")
@@ -42,14 +43,14 @@ class NoteTests(MachineTestCase):
 
     def test_a_mode_that_changes_nothing_can_note_too(self) -> None:
         repo = self.repo(files={"a.py": "x = 1\n"}, mode="plan")
-        self.assertIsInstance(give(repo.start(), "@@ NOTE We build the form first\n"), Finished)
+        self.assertIsInstance(give(repo.start(), "@@ NOTE We build the form first\n"), Prepared)
         self.assertEqual(notes.read(repo.root), ["We build the form first"])
 
     def test_forget(self) -> None:
         repo = self.repo(files={".ulak/notes.md": "# Mine\n\n- Use tabs\n* Tests: make test\nplain\n"})
         machine = repo.start()
         self.assertIn("- Use tabs\n- Tests: make test\n- plain\n", repo.text())
-        self.assertIsInstance(give(machine, "@@ NOTE forget make TEST\n"), Finished)
+        self.assertIsInstance(give(machine, "@@ NOTE forget make TEST\n@@ DONE\nForget it\n@@ END\n"), Finished)
         self.assertEqual(repo.read(".ulak/notes.md"), "# Mine\n\n- Use tabs\nplain\n")
         machine = repo.reload()
         machine.add_user_message("go on")
@@ -58,6 +59,47 @@ class NoteTests(MachineTestCase):
         self.assertIn("several notes have these words", repo.text())
         give(machine, "@@ NOTE forget xyz\n")
         self.assertIn("no note has these words", repo.text())
+
+    def test_a_note_within_a_task_does_not_end_it(self) -> None:
+        repo = self.repo(files={"a.py": "x = 1\n"}, mode="auto")
+        machine = repo.start()
+        give(machine, "@@ READ a.py\n")
+        self.assertIsInstance(give(machine, "@@ NOTE x matters\n"), Prepared)
+        self.assertEqual(machine.state.state, "AWAITING_REPLY")
+
+    def test_the_ways_models_write_a_note(self) -> None:
+        fence = "````"
+        for block, kept in (
+            ("@@ NOTE Use tabs\n@@ END\n````", ["Use tabs"]),
+            ("@@ NOTE Use tabs\n````\n@@ END", ["Use tabs"]),
+            ("@@ NOTE\nUse tabs\n@@ END\n````", ["Use tabs"]),
+            ("@@ NOTE\nUse tabs\n````\nThat is all.", ["Use tabs"]),
+            ("@@ NOTE\nUse tabs\n\nThat is all.", ["Use tabs"]),
+            ("@@ NOTE Use tabs\nThat is all.", ["Use tabs"]),
+            ("@@ NOTE Use tabs\nand no spaces\n@@ END\n````", ["Use tabs and no spaces"]),
+            ("@@ NOTE\n- Use tabs\n- No spaces\n@@ END\n````", ["Use tabs; No spaces"]),
+            ("@@ NOTE one\n@@ END\n@@ NOTE two\n@@ END\n````", ["one", "two"]),
+            ("@@ NOTE one\n@@ NOTE two\n````", ["one", "two"]),
+        ):
+            with self.subTest(block=block):
+                repo = self.repo(files={"a.py": "x = 1\n"})
+                (repo.root / ".ulak" / "notes.md").unlink(missing_ok=True)
+                machine = repo.start()
+                raw(machine, f"Noted.\n\n{fence}\n@@ REPLY t1\n{block}\n")
+                self.assertEqual(notes.read(repo.root), kept)
+                self.assertNotIn("malformed", repo.text())
+
+    def test_other_commands_after_a_closed_note(self) -> None:
+        repo = self.repo(files={"a.py": "x = 1\n"})
+        give(repo.start(), "@@ NOTE one\n@@ END\n" + EDIT + "@@ REPORT\n@@ END\n@@ READ a.py\n")
+        self.assertEqual(repo.read("a.py"), "x = 2\n")
+        self.assertNotIn("malformed", repo.text())
+        self.assertIn("REPORT: 1 reply so far", repo.text())
+
+    def test_an_end_too_many_is_still_told(self) -> None:
+        repo = self.repo(files={"a.py": "x = 1\n"})
+        give(repo.start(), "@@ NOTE one\n@@ END\n@@ END\n")
+        self.assertIn("`@@ END` with no open block", repo.text())
 
     def test_what_is_not_kept(self) -> None:
         repo = self.repo(files={"a.py": "x = 1\n"})
@@ -92,6 +134,14 @@ class NoteTests(MachineTestCase):
 
 @unittest.skipIf(sys.platform == "win32", "the commands are for sh")
 class ReportTests(MachineTestCase):
+    def test_every_mode_can_report(self) -> None:
+        for mode in ("ask", "plan", "edit", "auto"):
+            for block in ("@@ REPORT\n", "@@ REPORT\n@@ END\n", "@@ REPORT\nwhat I tried\n@@ END\n"):
+                with self.subTest(mode=mode, block=block):
+                    repo = self.repo(files={"a.py": "x = 1\n"}, mode=mode)
+                    give(repo.start(), block)
+                    self.assertIn("Nothing was changed, refused or failed so far.", repo.text())
+
     def test_nothing_happened(self) -> None:
         repo = self.repo(files={"a.py": "x = 1\n"})
         give(repo.start(), "@@ REPORT\n")

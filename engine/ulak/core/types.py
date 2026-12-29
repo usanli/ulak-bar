@@ -249,7 +249,9 @@ class ToolArgError(UlakError):
 @dataclass(frozen=True)
 class ToolSpec:
     verb: str  # "READ"
-    kind: Literal["single_line", "body", "edit"]  # grammar shape
+    # Grammar shape. "open_line" is one line too, but text below it, up to
+    # `@@ END`, belongs to it.
+    kind: Literal["single_line", "open_line", "body", "edit"]
     action_type: type[Action]
     modes: frozenset[Mode]  # where it is allowed
     usage: str  # how to write it, for the list of commands

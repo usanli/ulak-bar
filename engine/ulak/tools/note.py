@@ -2,8 +2,9 @@
 
 `@@ NOTE <text>` keeps a line, `@@ NOTE forget <words of it>` drops one. The
 lines are in `.ulak/notes.md` (`ulak.core.notes`), on this computer only,
-where the user can read and change them too. A NOTE needs no answer: a reply
-with nothing else ends without a paste, as with DONE.
+where the user can read and change them too. The text may also stand below the
+command, up to `@@ END`. A NOTE is answered like every other command, because
+the model may wait for that to go on; with DONE after it nothing is pasted.
 """
 
 from __future__ import annotations
@@ -18,8 +19,12 @@ _FORGET = re.compile(r"forget\b[:\s]*(?P<words>.*)", re.IGNORECASE)
 
 
 def parse_args(argument: str, body: str, hunks: tuple[Hunk, ...]) -> SaveNote:
-    found = _FORGET.fullmatch(argument.strip())
-    text = notes.one_line(found["words"] if found else argument)
+    lines = [line for line in (argument, *body.splitlines()) if line.strip()]
+    # A list becomes one line that still reads as a list.
+    between = "; " if any(notes.is_item(line) for line in lines[1:]) else " "
+    whole = between.join(notes.one_line(line) for line in lines)
+    found = _FORGET.fullmatch(whole)
+    text = notes.one_line(found["words"] if found else whole)
     if not text:
         raise ToolArgError("NOTE needs the text to keep, or `forget` and words of a note")
     return SaveNote(text=text, forget=found is not None)
@@ -72,13 +77,14 @@ def _listed(lines: list[str]) -> str:
 
 SPEC = ToolSpec(
     verb="NOTE",
-    kind="single_line",
+    kind="open_line",
     action_type=SaveNote,
     modes=frozenset({"ask", "plan", "edit", "auto"}),
     usage="NOTE <one line>",
     description=(
         "keep a line that every later chat about this project starts with: a decision or wish of "
         "mine that lasts, or something that was hard to find out; nothing the files say. "
+        f"At most {notes.MAX_NOTE_CHARS} characters; put it in one block with your next commands. "
         "`@@ NOTE forget <words of it>` drops one"
     ),
     parse_args=parse_args,

@@ -131,6 +131,8 @@ public struct Flow {
         guard let folder else { return [] }
         state = new
         prompt = new.prompt
+        // ulak stopped: that is not the end the model spoke of.
+        if blocks.contains(where: { $0.kind == "error" }) { finishing = false }
         let problem = blocks.last { ["error", "warning", "notice"].contains($0.kind) }
         if let shown = blocks.last(where: { $0.kind == "error" })
             ?? blocks.last(where: { $0.kind == "prose" }) ?? problem

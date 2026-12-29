@@ -29,6 +29,11 @@ def one_line(text: str) -> str:
     return text
 
 
+def is_item(line: str) -> bool:
+    """Whether `line` is an item of a list."""
+    return _BULLET.match(line.strip()) is not None
+
+
 def read(root: Path) -> list[str]:
     """The notes, the oldest first; none when the file cannot be read."""
     return [note for line in _lines(root) if (note := _note(line))]

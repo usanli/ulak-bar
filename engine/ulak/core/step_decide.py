@@ -1,7 +1,7 @@
 """What follows a reply that was carried out.
 
-The model's DONE, and a reply of notes alone, end the user's message when
-nothing in the results needs the model; a block refused again and again and the limits stop it;
+The model's DONE ends the user's message when nothing in the results needs
+the model; a block refused again and again and the limits stop it;
 otherwise the next text is made.
 """
 
@@ -64,10 +64,6 @@ class DecideMixin(MachineCore):
             state.pending_results = [
                 result for result in state.pending_results if not isinstance(result.action, Finish)
             ]
-        elif state.pending_results and not self._model_must_see():
-            if all(isinstance(r.action, SaveNote) for r in state.pending_results):
-                # There is nothing the model waits for.
-                return self._end_message("DONE", "noted")
         repeated = [block for block in state.refused_blocks if block.times >= REFUSALS_TO_STOP]
         if repeated:
             # Before the limits: when both apply, this reason says what to do.

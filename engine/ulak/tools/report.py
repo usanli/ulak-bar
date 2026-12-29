@@ -1,6 +1,6 @@
 """REPORT: what was tried in this session, for a model that is stuck.
 
-`@@ REPORT` takes no argument. The report comes from the session's log: the
+`@@ REPORT` takes no argument; text with it is ignored. The report comes from the session's log: the
 changes that stand and those that were taken back, the commands that were
 refused with their reasons, the commands and checks that failed, and the last
 lines of the latest failure. It covers the chats before a move too.
@@ -162,9 +162,9 @@ def _cut(text: str) -> str:
 
 SPEC = ToolSpec(
     verb="REPORT",
-    kind="single_line",
+    kind="open_line",
     action_type=ReportProgress,
-    modes=frozenset({"edit", "auto"}),
+    modes=frozenset({"ask", "plan", "edit", "auto"}),
     usage="REPORT",
     description=(
         "what was tried so far: the changes that stand, what was refused and why, what failed; "

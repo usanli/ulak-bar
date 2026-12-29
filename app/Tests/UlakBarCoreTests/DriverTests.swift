@@ -182,6 +182,42 @@ func aFinishedTaskAsksForNoPasteAndTheChatGoesOn() async throws {
     #expect(clipboard.contains("bir") && clipboard.contains("exit 3"))
 }
 
+@MainActor
+@Test(.enabled(if: launcher != nil))
+func notesAndReportsAreAnswered() async throws {
+    let files = FileManager.default
+    let base = files.temporaryDirectory.appendingPathComponent("ulak-bar-test-\(UUID().uuidString)")
+    defer { try? files.removeItem(at: base) }
+    let project = base.appendingPathComponent("p")
+    try files.createDirectory(at: project.appendingPathComponent(".git"), withIntermediateDirectories: true)
+    var environment = ProcessInfo.processInfo.environment
+    environment["ULAK_CONFIG_DIR"] = base.appendingPathComponent("config").path
+    var clipboard = ""
+    let driver = Driver()
+    driver.place = { clipboard = $0 }
+    defer { driver.stop() }
+    driver.open(project.path, mode: .plan, command: [launcher!], environment: environment, home: base)
+    try await until("first request") { clipboard.hasPrefix("# ulak t1") }
+    driver.pasted()
+
+    driver.copied("Not aldım.\n````\n@@ REPLY t1\n@@ NOTE\nSekme kullan\n@@ END\n````")
+    try await until("the note is kept") { clipboard.hasPrefix("# ulak t2") }
+    #expect(driver.flow.light == .paste)
+    #expect(clipboard.contains("NOTE Sekme kullan: kept"))
+    driver.pasted()
+
+    driver.copied("````\n@@ REPLY t2\n@@ REPORT\n@@ END\n````")
+    try await until("the report") { clipboard.hasPrefix("# ulak t3") }
+    #expect(clipboard.contains("REPORT: 2 replies so far"))
+    driver.pasted()
+
+    // With DONE there is nothing to paste, and the chat goes on.
+    driver.copied("````\n@@ REPLY t3\n@@ NOTE Testler: make test\n@@ DONE\nNot alındı\n@@ END\n````")
+    try await until("nothing to paste") { driver.flow.light == .done }
+    driver.copied("````\n@@ REPLY t3\n@@ REPORT\n````")
+    try await until("the second report") { clipboard.contains("REPORT: 4 replies so far") }
+}
+
 @Test func limitsFollowTheInputLength() throws {
     #expect(Sizes.fitting(57_600).map(\.value) == [11_500, 43_200])
     #expect(Sizes.fitting(8_000).map(\.value) == [1_600, 6_000])

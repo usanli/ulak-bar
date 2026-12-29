@@ -57,7 +57,7 @@ class CollectMixin(MachineCore):
             self.session.id,
             submission,
             has_reply_id=reply.reply_to is not None,
-            body_verbs=frozenset(s.verb for s in self.tools.all() if s.kind != "single_line"),
+            body_verbs=frozenset(s.verb for s in self.tools.all() if s.kind in ("body", "edit")),
         )
         if found is not None:
             return self._reject(turn_id, "request_copy", digest, self._copy_message(found, turn_id))

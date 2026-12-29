@@ -162,6 +162,19 @@ class _Tail:
     prose: bool = False  # a non-blank line has been seen since
 
 
+@dataclass
+class _OpenLine:
+    """An `open_line` command (NOTE, REPORT) and the lines below it so far.
+
+    Models close every command with `@@ END`, or write the text of a note
+    below the command. Both are taken as they are meant.
+    """
+
+    block: _Block
+    number: int
+    lines: list[str] = field(default_factory=list)
+
+
 class _Parser:
     """One pass over the lines of a normalised reply."""
 
@@ -179,6 +192,10 @@ class _Parser:
         # after it; None when that line is not a fence line.
         self.fence: str | None = None
         self.tail: _Tail | None = None
+        self.open_line: _OpenLine | None = None
+        # The last command was an `open_line` one and nothing came after it:
+        # an `@@ END` below the fence belongs to it.
+        self.end_allowed = False
 
     # Problems
 
@@ -219,6 +236,7 @@ class _Parser:
             lines.pop()  # the text ended with a newline, or was empty
         for number, line in enumerate(lines, 1):
             self._line(number, line)
+        self._close_line()
         block = self.block
         if block is not None:
             where = {
@@ -246,9 +264,49 @@ class _Parser:
             # right after a line of the refused body.
             marker = FENCE.match(line)
             self.fence = marker.group(1) if marker is not None else None
+        if self.open_line is not None and self._below(line, match):
+            return
         if self.block is not None and self._in_block(number, line, match):
             return
         self._outside(number, line, match)
+
+    def _below(self, line: str, match: re.Match[str] | None) -> bool:
+        """Handle a line below an `open_line` command; False when it is not a part of it."""
+        opened = self.open_line
+        assert opened is not None
+        if match is not None:
+            ended = match.group(1) == _END
+            self._close_line(ended=ended)
+            return ended
+        if FENCE.match(line) is not None:
+            self._close_line()
+            self.end_allowed = True
+            return False
+        opened.lines.append(line)
+        return True
+
+    def _close_line(self, *, ended: bool = False) -> None:
+        """Build the open `open_line` command.
+
+        With `@@ END` all lines above it belong to the command. Without it,
+        only the first paragraph does, and only when the command's own line
+        says nothing; the rest is ordinary talk.
+        """
+        opened, self.open_line = self.open_line, None
+        if opened is None:
+            return
+        body = opened.lines
+        if not ended:
+            count = 0
+            if not opened.block.argument:
+                while count < len(body) and not _blank(body[count]):
+                    count += 1
+            body, rest = body[:count], body[count:]
+            self.prose.extend(rest)
+            if self.tail is not None and any(not _blank(line) for line in rest):
+                self.tail.prose = True
+        text = "".join(unescape_body_line(line) + "\n" for line in body)
+        self._build(opened.block, text, (), opened.number)
 
     def _in_block(self, number: int, line: str, match: re.Match[str] | None) -> bool:
         """Handle a line of an open block; False when the block ended without END."""
@@ -414,13 +472,17 @@ class _Parser:
     def _outside(self, number: int, line: str, match: re.Match[str] | None) -> None:
         if match is None:
             self.prose.append(line)
+            if not _blank(line) and FENCE.match(line) is None:
+                self.end_allowed = False
             if self.tail is not None and not _blank(line):
                 self.tail.prose = True
             return
         verb, argument = match.group(1), match.group(2) or ""
         fence, self.fence = self.fence, None
+        allowed, self.end_allowed = self.end_allowed, False
         if verb == _END:
-            self._stray_end(number)
+            if not allowed:
+                self._stray_end(number)
         elif verb == _REPLY:
             if self.reply_line is None:
                 self.reply_line = number
@@ -458,6 +520,9 @@ class _Parser:
         if spec.kind == "single_line":
             block = _Block(self.blocks, spec, argument, None, "body")
             self._build(block, "", (), number)
+            return
+        if spec.kind == "open_line":
+            self.open_line = _OpenLine(_Block(self.blocks, spec, argument, None, "body"), number)
             return
         section = "pre" if spec.kind == "edit" else "body"
         self.block = _Block(self.blocks, spec, argument, fence, section)
