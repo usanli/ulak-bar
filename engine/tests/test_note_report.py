@@ -106,8 +106,8 @@ class NoteTests(MachineTestCase):
         machine = repo.start()
         give(machine, "@@ NOTE password = hunter2hunter2hunter2\n")
         self.assertIn("looks like a secret", repo.text())
-        give(machine, f"@@ NOTE {'long ' * 100}\n")
-        self.assertIn("at most 300 characters", repo.text())
+        give(machine, f"@@ NOTE {'long ' * 250}\n")
+        self.assertIn("at most 1000 characters", repo.text())
         self.assertEqual(notes.read(repo.root), [])
         for number in range(notes.MAX_NOTES):
             notes.add(repo.root, f"note {number}")
@@ -167,6 +167,7 @@ class ReportTests(MachineTestCase):
         self.assertRegex(whole, r"- false: exit 1 \(t4\)\n- sh t\.sh: exit 3 \(t3, t5\)|- sh t\.sh: exit 3")
         self.assertIn("The end of the output of sh t.sh (t5):\nboom", whole)
         self.assertNotIn("echo fine", whole)
+        self.assertNotIn("Tests that passed", whole)
 
     def test_a_command_that_passes_again(self) -> None:
         repo = self.repo(files={"t.sh": "exit 1\n"})
@@ -177,3 +178,14 @@ class ReportTests(MachineTestCase):
         give(machine, "@@ REPORT\n")
         self.assertIn("- sh t.sh: exit 1 (t1), passed since (t2)", repo.text())
         self.assertNotIn("The end of the output", repo.text())
+
+    def test_the_tests_that_passed(self) -> None:
+        repo = self.repo(files={"a.py": "x = 1\n", "Makefile": "test:\n\t@true\n"})
+        machine = repo.start()
+        machine.approval = "auto"
+        give(machine, "@@ CHECK\n")
+        give(machine, "@@ REPORT\n")
+        self.assertIn("Tests that passed when they last ran:\n- make test (t1)\n", repo.text())
+        give(machine, EDIT)
+        give(machine, "@@ REPORT\n")
+        self.assertIn("- make test (t1, files changed after that)", repo.text())

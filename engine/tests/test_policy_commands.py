@@ -904,7 +904,7 @@ class CommandPolicyTests(unittest.TestCase):
                 unlisted,
                 unlisted,
                 "matches the allowlist entry 'tool *'",
-                unlisted,
+                "is an alias or an add-on of git, which could push",
                 unlisted,
                 unlisted,
             ],

@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, TypeAlias
 
+from ulak.core.remote_commands import hosted_change, remote_change
 from ulak.core.types import ActionBase, ConfigError, Mode, PolicyRefusal
 from ulak.platform.paths import is_reserved_segment, long_path, strip_decoration
 
@@ -404,11 +405,11 @@ class PathPolicy:
         # 5. no_parent, before any normalisation
         segments = text.split("/")
         if ".." in segments:
-            raise PolicyRefusal(f"path {shown} contains a '..' segment", rule="no_parent")
+            raise PolicyRefusal(f"path {shown} contains a '..' segment{OTHER_FOLDER}", rule="no_parent")
         # 6. normalise: drop "." and empty segments, then check ".." again
         segments = [s for s in segments if s not in ("", ".")]
         if ".." in segments:
-            raise PolicyRefusal(f"path {shown} contains a '..' segment", rule="normalise")
+            raise PolicyRefusal(f"path {shown} contains a '..' segment{OTHER_FOLDER}", rule="normalise")
         rel = "/".join(segments) or "."
         # 7. reserved_names
         for segment in segments:
@@ -470,7 +471,7 @@ class PathPolicy:
         return f"path {shown} is longer than {MAX_PATH_CHARS} characters as an absolute path"
 
     def _inside_root(self, segments: Sequence[str], shown: str, for_write: bool) -> Path:
-        outside = f"path {shown} resolves outside the repository root"
+        outside = f"path {shown} resolves outside the repository root{OTHER_FOLDER}"
         candidate = self._root.joinpath(*segments)
         target = None
         if sys.platform == "win32":
@@ -539,6 +540,8 @@ CommandDecision: TypeAlias = Literal["allow", "confirm", "deny"]
 # the always-confirm list or the git rule, which come before the commands
 # allowed for the session.
 ALWAYS_ASKS = "always asks"
+# After a refusal of a path outside the root, a git worktree next to it for example.
+OTHER_FOLDER = "; to work in another folder, ask me to open it in Ulak"
 
 # Entries of the always-confirm list that approval "most" does not ask about:
 # installing packages and running the project's own scripts,
@@ -1258,6 +1261,14 @@ def _lines_segments(text: str) -> list[list[str]]:
     return found
 
 
+def _without_git_folder(segment: list[str]) -> list[str]:
+    """The words of a simple command without the `-C <folder>` that follows `git`."""
+    for at, token in enumerate(segment):
+        if token == "-C" and at and "git" in _command_names(segment[at - 1]):
+            return _without_git_folder(segment[:at] + segment[at + 2 :])
+    return segment
+
+
 def _segments(text: str) -> list[list[str]]:
     """The simple commands of `text`, each a list of words without quotes."""
     result: list[list[str]] = []
@@ -1609,6 +1620,17 @@ class _CommandIndex:
         self._keys: dict[bool, dict[_Key, list[int]]] = {}
         self._heads: dict[str, list[int]] = {}
 
+    def each(self, rule: Callable[[list[set[str]], list[str]], str | None]) -> str | None:
+        """The first answer `rule` gives for a simple command: its tokens' names, its tokens."""
+        begin = 0
+        while begin < len(self.tokens):
+            end = self.ends[begin]
+            answer = rule(self.names[begin:end], self.tokens[begin:end])
+            if answer is not None:
+                return answer
+            begin = end
+        return None
+
     def _positions(self, npm: bool) -> dict[_Key, list[int]]:
         """Key to the sorted positions of the tokens that have it."""
         index = self._keys.get(npm)
@@ -1870,15 +1892,17 @@ class CommandPolicy:
         git_reason = self._git_needs_confirm(index)
         if git_reason is not None:
             return git_reason.removeprefix(f"{ALWAYS_ASKS}: ")
-        return None
+        return index.each(hosted_change)
 
     def asks_in_most(self, command: str) -> bool:
         """Whether `command` asks under approval "most".
 
         Every entry of the always-confirm list the command hits counts, not
         only the first: `npm install && rm -rf x` asks because of `rm`.
+        `git -C <folder>` counts as git there: `cd <folder> && git` does too,
+        and a worktree next to the project needs it for every command.
         """
-        index = self._index(command)
+        index = self._index(command, any_folder=True)
         if index is None:
             return True
         hits = [entry for entry, _, words in self._phrases if index.phrase_in(words)]
@@ -1886,7 +1910,11 @@ class CommandPolicy:
             return True
         if hits and any(token.lower() == "publish" for token in index.tokens):
             return True
-        return self._git_needs_confirm(index) is not None
+        return (
+            self._git_needs_confirm(index) is not None
+            or index.each(hosted_change) is not None
+            or index.each(remote_change) is not None
+        )
 
     def allow_entry_note(self, entry: str) -> str | None:
         """The mark for an allow entry that the list or the git rule overrides, or None.
@@ -1915,13 +1943,16 @@ class CommandPolicy:
         return f"some commands it matches still ask: {reason}"
 
     @staticmethod
-    def _index(command: str) -> _CommandIndex | None:
+    def _index(command: str, *, any_folder: bool = False) -> _CommandIndex | None:
         if _has_line_break(command):
             return None
         text = _normalise_command(command)
         if not text:
             return None
-        return _CommandIndex(_lines_segments(text))
+        segments = _lines_segments(text)
+        if any_folder:
+            segments = [_without_git_folder(segment) for segment in segments]
+        return _CommandIndex(segments)
 
     def _phrase_reason(self, index: _CommandIndex) -> str | None:
         """The always-confirm entry `index` holds, as the marks name it."""
@@ -1958,6 +1989,9 @@ class CommandPolicy:
         git_reason = self._git_needs_confirm(index)
         if git_reason is not None:
             return "confirm", git_reason
+        hosted = index.each(hosted_change)
+        if hosted is not None:
+            return "confirm", f"{ALWAYS_ASKS}: {hosted}"
         if text in self._exact:
             return "allow", "on the allowlist"
         if "\n" not in text and not _shell_may_rewrite(text):
@@ -1966,7 +2000,7 @@ class CommandPolicy:
                     return "allow", f"matches the allowlist entry {glob!r}"
         if text in {_normalise_command(s) for s in self.session_allow}:
             return "allow", "allowed for this session"
-        return "confirm", "not on the allowlist"
+        return "confirm", index.each(remote_change) or "not on the allowlist"
 
     @staticmethod
     def _git_arg_reason(index: _CommandIndex) -> str | None:

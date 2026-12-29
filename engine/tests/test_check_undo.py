@@ -27,6 +27,20 @@ class CheckTests(MachineTestCase):
         self.assertIn("\nCHECK: passed (`make test`)\n", repo.text())
         self.assertNotIn("all fine", repo.text())
 
+    def test_how_many_tests_ran_is_told(self) -> None:
+        for output, told in (
+            ("TOTAL 90 7 92%\\n== 998 passed, 11 deselected in 3s ==", "998 passed, 11 deselected in 3s, TOTAL 90 7 92%"),
+            ("Ran 0 tests in 0.0s\\n\\nOK", "Ran 0 tests in 0.0s"),
+            ("Tests:       4 passed, 4 total\\nTime: 1 s", "Tests: 4 passed, 4 total"),
+        ):
+            with self.subTest(output=output):
+                make = "test:\n\t@printf '" + output.replace("%", "%%") + "\\n'\n"
+                repo = self.repo(files={"Makefile": make})
+                machine = repo.start()
+                machine.approval = "auto"
+                give(machine, "@@ CHECK\n")
+                self.assertIn(f"CHECK: passed (`make test`): {told}\n", repo.text())
+
     def test_only_the_errors_and_their_code_when_they_fail(self) -> None:
         repo = self.repo(files={"a.py": "x = 1\ny = 5\n", "Makefile": MAKE.format(FAILING)})
         machine = repo.start()

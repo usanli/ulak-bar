@@ -83,7 +83,8 @@ SPEC = ToolSpec(
     usage="NOTE <one line>",
     description=(
         "keep a line that every later chat about this project starts with: a decision or wish of "
-        "mine that lasts, or something that was hard to find out; nothing the files say. "
+        "mine that lasts, or something that was hard to find out; nothing the files say. When I stop for "
+        "today: what is done and what is left. "
         f"At most {notes.MAX_NOTE_CHARS} characters; put it in one block with your next commands. "
         "`@@ NOTE forget <words of it>` drops one"
     ),

@@ -8,6 +8,7 @@ another.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from typing import TYPE_CHECKING, Literal
 
@@ -31,6 +32,11 @@ if TYPE_CHECKING:
     from ulak.core.relay import Relay
     from ulak.core.text import TextBuilder
     from ulak.core.textfile import Eol
+
+
+# The verb in a problem line of a refused block: "block 2 (EDIT a.py): ..."
+# from the text codec, "call 2 (name): ..." from the tools codec.
+PROBLEM_VERB = re.compile(r"(?:block|call) [0-9]+ \((?P<verb>[A-Za-z_][A-Za-z0-9_]*)")
 
 
 def _refused_text(block: RefusedBlock) -> str:

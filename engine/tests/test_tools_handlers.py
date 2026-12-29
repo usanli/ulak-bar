@@ -1045,7 +1045,7 @@ class RunHandlerTests(RunHandlerCase):
         ctx = self.context(allow=["make test"], recording=output, timeout_s=5)
         result = run_tool.handle(RunCommand(command="make test"), ctx)
         self.assertEqual(result.status, "ok")
-        self.assertEqual(result.summary, "timed out after 5 s")
+        self.assertEqual(result.summary, "timed out after 5 s; see what it did before you run it again")
         self.assertIsNone(result.exit_code)
 
     def test_run_start_failure_is_failed(self) -> None:

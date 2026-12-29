@@ -15,7 +15,7 @@ commands; the command policy does.
   run.
 - "allow", or "confirm" answered True: `ctx.runner.run(command)`. A
   command that ran is `ok` whatever its exit code; the summary is `exit <code>` or `timed
-  out after <N> s`, the detail the output as
+  out after <N> s`, and the project files it changed (`ulak.core.changes`), the detail the output as
   truncated for the model, `detail_ref` the full output file. A command
   that could not be started is `failed` with the reason; an OSError from
   the runner (its output directory or output file cannot be written, which
@@ -34,6 +34,7 @@ directory.
 
 from __future__ import annotations
 
+from ulak.core import changes
 from ulak.core.exec.runner import CommandOutput
 from ulak.core.shell_lines import goes_on
 from ulak.core.types import (
@@ -46,6 +47,9 @@ from ulak.core.types import (
     UlakError,
 )
 from ulak.tools.context import ToolContext
+
+# How many of the files a command changed its result names.
+MAX_CHANGED = 12
 
 
 def parse_args(argument: str, body: str, hunks: tuple[Hunk, ...]) -> RunCommand:
@@ -71,6 +75,7 @@ def handle(action: Action, ctx: ToolContext) -> ActionResult:
             who = "nobody could be asked" if answer is None else "I said no"
             return ctx.result(action, "needs_confirmation", "", who)
 
+    before = changes.look(ctx.root, ctx.git)
     try:
         output = ctx.runner.run(command)
     except UlakError as error:
@@ -88,7 +93,7 @@ def handle(action: Action, ctx: ToolContext) -> ActionResult:
     return ctx.result(
         action,
         "ok",
-        _outcome(output, ctx.runner.timeout_s),
+        _outcome(output, ctx.runner.timeout_s) + _changed(output, before, ctx),
         output.truncated_for_model,
         detail_ref=output.full_output_ref,
         exit_code=output.exit_code,
@@ -98,8 +103,27 @@ def handle(action: Action, ctx: ToolContext) -> ActionResult:
 
 def _outcome(output: CommandOutput, timeout_s: float) -> str:
     if output.timed_out:
-        return f"timed out after {timeout_s:g} s"
+        return f"timed out after {timeout_s:g} s; see what it did before you run it again"
     return f"exit {output.exit_code}"
+
+
+def _changed(output: CommandOutput, before: changes.Look | None, ctx: ToolContext) -> str:
+    """What the command did to the files of the project, as far as git shows it.
+
+    Exit 0 does not say that a script changed what it was meant to change.
+    Without a change that is said only when the output says nothing either.
+    """
+    after = changes.look(ctx.root, ctx.git) if before is not None else None
+    if before is None or after is None:
+        return ""
+    found = changes.between(before, after)
+    if found:
+        more = len(found) - MAX_CHANGED
+        named = ", ".join(found[:MAX_CHANGED]) + (f" and {more} more" if more > 0 else "")
+        return f"; changed: {named}"
+    if output.exit_code == 0 and not output.output.strip():
+        return ", no output; git shows no changed file in this folder"
+    return ""
 
 
 SPEC = ToolSpec(
@@ -109,7 +133,7 @@ SPEC = ToolSpec(
     modes=frozenset({"edit", "auto"}),
     usage="RUN <command>",
     description=(
-        "run a shell command in the project folder. One of several lines ends with `@@ END`; "
+        "run a shell command in the project folder; the result names the project files it changed. One of several lines ends with `@@ END`; "
         "to write a file use CREATE instead"
     ),
     parse_args=parse_args,

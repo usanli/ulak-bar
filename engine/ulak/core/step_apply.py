@@ -14,13 +14,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from ulak.core.baseline import Revert, baseline_entry, reverts_of_write
-from ulak.core.edit.applier import Applier, added_markup, and_list, markup_warning
+from ulak.core.edit.applier import BY_USER, Applier, added_markup, and_list, markup_warning
 from ulak.core.edit.matcher import escape_at_line
 from ulak.core.gitinfo import GitInfo
 from ulak.core.policy import ALWAYS_ASKS
 from ulak.core.project import test_commands
 from ulak.core.redact.redactor import PLACEHOLDER_RE
-from ulak.core.step_core import MachineCore, _one_line, _refused_text
+from ulak.core.step_core import PROBLEM_VERB, MachineCore, _one_line, _refused_text
 from ulak.core.step_types import REFUSALS_TO_STOP, REFUSALS_TO_WARN, Applied, TickOutcome
 from ulak.core.text import argument
 from ulak.core.types import (
@@ -235,6 +235,17 @@ class ApplyMixin(MachineCore):
         for entry in entries:
             if entry.result is not None:
                 continue
+            if isinstance(entry.restored, (RunCommand, CheckProject)):
+                # On the files as they were it would show nothing, or do harm.
+                missing = self._missing_change(entry, entries, problems)
+                if missing:
+                    entry.result = ActionResult(
+                        action=entry.restored,
+                        status="skipped",
+                        summary="",
+                        detail=f"{missing} before it was not carried out; send this again with it",
+                    )
+                    continue
             if isinstance(entry.restored, WRITE_ACTIONS):
                 if not writes_done:
                     self._apply_writes(writes, ctx, turn_id, problems)
@@ -250,6 +261,33 @@ class ApplyMixin(MachineCore):
         if wrote and mode in ("edit", "auto") and not _checked_last(results):
             checks = self._run_checks(ctx, turn_id)
         return results, checks
+
+    def _missing_change(
+        self, entry: _Entry, entries: Sequence[_Entry], problems: Sequence[ParseProblem]
+    ) -> str:
+        """The first change above `entry` in the reply that could not be made, as text.
+
+        Not one the user said no to: they are asked about each command too.
+        """
+        at = entry.original.block_index
+        for problem in problems:
+            if problem.path is None or problem.block_index is None or problem.block_index >= at:
+                continue
+            verb = PROBLEM_VERB.match(problem.message)
+            if verb is not None and verb["verb"] in ("EDIT", "CREATE", "REWRITE", "DELETE"):
+                return f"{verb['verb']} {self._redact(problem.path)}"
+        for other in entries:
+            if other is entry:
+                break
+            result = other.result
+            if (
+                isinstance(other.original, WRITE_ACTIONS)
+                and result is not None
+                and result.status not in ("applied", "already_applied", "needs_confirmation")
+                and not result.summary.startswith(BY_USER)
+            ):
+                return f"{self._verb(other.original)} {self._redact(argument(other.original))}"
+        return ""
 
     def _final_result(self, entry: _Entry) -> ActionResult:
         """The result with the action as parsed, every text field redacted.
@@ -674,7 +712,8 @@ class ApplyMixin(MachineCore):
             return self._run_checks(ctx, turn_id)
         runner = copy.copy(ctx.runner)
         runner.output_filter = runner.output_filter or ERROR_FILTER
-        ctx = dataclasses.replace(ctx, runner=runner)
+        # Without git: what tests leave behind is no news.
+        ctx = dataclasses.replace(ctx, runner=runner, git=None)
         results: list[ActionResult] = []
         for command in test_commands(ctx.root):
             results.append(self._handle(RunCommand(command=command), ctx, turn_id))

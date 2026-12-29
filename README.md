@@ -130,11 +130,11 @@ You never write these yourself; you only tell Copilot in your own words what you
 | `READ` on a document | Reads Word, Excel, PowerPoint, PDF and the like as text. | "Read analysis.docx and build the screen it describes." |
 | `FIND`, `TREE` | Searches files, or lists a folder. | "Where is the tax calculated?" |
 | `EDIT`, `CREATE`, `REWRITE`, `DELETE` | Changes, makes, rewrites or deletes a file. | "Add an amount field to the form." |
-| `RUN` | Runs a command. | "Install the packages." |
-| `CHECK` | Runs the project's tests or checks. If they pass, Copilot gets one line, otherwise only the errors and the code they point to. | "Make sure the tests pass." |
+| `RUN` | Runs a command. In a folder under git, Copilot also sees which project files the command changed. It does not run when an edit before it in the same reply failed. | "Install the packages." |
+| `CHECK` | Runs the project's tests or checks. If they pass, Copilot gets one line that says how many, otherwise only the errors and the code they point to. | "Make sure the tests pass." |
 | `UNDO` | Takes back Copilot's last change, or the last one of a single file. | "That was worse, undo it." |
 | `NOTE` | Keeps a line that every new chat about this project starts with, or forgets one. | "Keep in mind: never touch the `legacy` folder." |
-| `REPORT` | Gathers what was tried: the changes that stand, what was refused and why, and the last errors. | "You're going round in circles, get a report." |
+| `REPORT` | Gathers what was tried: the changes that stand, what was refused and why, the last errors and the tests that last passed. | "You're going round in circles, get a report." |
 | `DONE` | Says that the work is finished. | |
 
 ### Documents
@@ -156,7 +156,7 @@ Put the document into the project folder and name it in the chat: "Read analysis
 
 Tell Copilot what should hold in every chat: "Keep in mind that our screens follow the pattern in `OrderForm`." It keeps a line, and every new chat in this folder starts with it. "Forget the note about the screens" drops it.
 
-The notes are in `.ulak/notes.md` in your project folder, one per line, 30 at most. You can read and change the file yourself. Git leaves the folder out, so your team does not get them; what everyone should know belongs in `AGENTS.md`. The notes reach Copilot with the first text of a new chat. Something that looks like a password is not kept.
+The notes are in `.ulak/notes.md` in your project folder, one per line, 30 at most, each up to 1000 characters. At the end of a day you can say "That is all for today, note what is done and what is left." You can read and change the file yourself. Git leaves the folder out, so your team does not get them; what everyone should know belongs in `AGENTS.md`. The notes reach Copilot with the first text of a new chat. Something that looks like a password is not kept.
 
 ### Going on with the chat
 
@@ -203,7 +203,7 @@ The mode decides what Copilot can do and when it has to ask you. Change it in th
 | **Ask** | Only reads, and answers. | It cannot run commands or change files. |
 | **Plan** | Reads and makes a plan. | It cannot run commands or change files. |
 | **Edit** | Changes files and runs commands. | For every command except a few safe ones such as `git status`, for deleting a file and for rewriting a long one. |
-| **Auto** | The same, without asking you about details. | Only for commands that delete, cannot be undone or use the network: `rm`, `sudo`, `git push`, `git reset`, `curl`, `ssh` and the like. Tests, builds and package installs just run. |
+| **Auto** | The same, without asking you about details. | Only for commands that delete, cannot be undone or use the network: `rm`, `sudo`, `git push`, `gh pr merge`, `kubectl delete`, `git reset`, `curl`, `ssh` and the like. Tests, builds and package installs just run. |
 | **Mad Bird** | Works like Auto. | **Never.** It runs every command and deletes files too. |
 
 > [!WARNING]
@@ -273,7 +273,7 @@ A small window shows exactly what is about to happen. You can answer in the menu
 
 **How do I undo what Copilot did?** Click **files changed** in the panel, then **Undo**. See [above](#see-undo-and-commit-the-changes) for what it covers. Only git or a backup helps against a command that deleted something, which is why we suggest a folder under git.
 
-**Can I work on two folders at once?** No, but you can switch folders in the panel. Each one remembers its own chat.
+**Can I work on two folders at once?** No, but you can switch folders in the panel. Each one remembers its own chat. When Copilot has made a git worktree, choose that folder in the panel: it is a project of its own.
 
 **What do I do while the pigeon is green?** Go on with the chat, and copy a command block when Copilot writes one.
 

@@ -128,11 +128,11 @@ Bunları siz yazmazsınız; ne istediğinizi Copilot'a kendi cümlelerinizle sö
 | Belgede `READ` | Word, Excel, PowerPoint, PDF gibi belgeleri metin olarak okur. | "analiz.docx'i oku, anlattığı ekranı yap." |
 | `FIND`, `TREE` | Dosyalarda arar veya bir klasörü listeler. | "Vergi nerede hesaplanıyor?" |
 | `EDIT`, `CREATE`, `REWRITE`, `DELETE` | Dosyayı değiştirir, oluşturur, baştan yazar veya siler. | "Forma tutar alanı ekle." |
-| `RUN` | Komut çalıştırır. | "Paketleri kur." |
-| `CHECK` | Projenin testlerini veya kontrollerini çalıştırır. Geçerse Copilot'a tek satır, geçmezse yalnızca hatalar ve gösterdikleri kod gider. | "Testlerin geçtiğinden emin ol." |
+| `RUN` | Komut çalıştırır. Klasör git altındaysa Copilot, komutun hangi proje dosyalarını değiştirdiğini de görür. Aynı cevapta ondan önceki bir düzenleme tutmadıysa çalışmaz. | "Paketleri kur." |
+| `CHECK` | Projenin testlerini veya kontrollerini çalıştırır. Geçerse Copilot'a kaç testin geçtiğini söyleyen tek satır, geçmezse yalnızca hatalar ve gösterdikleri kod gider. | "Testlerin geçtiğinden emin ol." |
 | `UNDO` | Copilot'un son değişikliğini veya tek bir dosyadaki son değişikliği geri alır. | "Bu daha kötü oldu, geri al." |
 | `NOTE` | Bu projedeki her yeni sohbetin başında yer alacak bir satır kaydeder veya siler. | "Aklında tut: `legacy` klasörüne dokunma." |
-| `REPORT` | Neler denendiğini toplar: duran değişiklikler, reddedilenler ve nedenleri, son hatalar. | "Aynı yerde dönüyorsun, rapor al." |
+| `REPORT` | Neler denendiğini toplar: duran değişiklikler, reddedilenler ve nedenleri, son hatalar ve en son geçen testler. | "Aynı yerde dönüyorsun, rapor al." |
 | `DONE` | İşin bittiğini bildirir. | |
 
 ### Belgeler
@@ -154,7 +154,7 @@ Belgeyi proje klasörüne koyun ve sohbette adını söyleyin: "analiz.docx'i ok
 
 Her sohbette geçerli olmasını istediğiniz şeyi Copilot'a söyleyin: "Aklında tut, ekranlarımız `OrderForm` dosyasındaki kalıba uyar." Copilot bunu bir satır olarak kaydeder ve bu klasördeki her yeni sohbet onu bilerek başlar. "Ekranlarla ilgili notu unut" derseniz siler.
 
-Notlar proje klasörünüzdeki `.ulak/notes.md` dosyasındadır; her satır bir not, en fazla 30 tane. Dosyayı kendiniz de açıp değiştirebilirsiniz. Git bu klasörü dışarıda bıraktığı için ekibinize gitmez; herkesin bilmesi gerekenlerin yeri `AGENTS.md` dosyasıdır. Notlar Copilot'a yeni sohbetin ilk metniyle gider. Parolaya benzeyen bir şey kaydedilmez.
+Notlar proje klasörünüzdeki `.ulak/notes.md` dosyasındadır; her satır bir not, en fazla 30 tane ve her biri en fazla 1000 karakter. Günün sonunda "Bugünlük bu kadar, neyin bittiğini ve neyin kaldığını not al" da diyebilirsiniz. Dosyayı kendiniz de açıp değiştirebilirsiniz. Git bu klasörü dışarıda bıraktığı için ekibinize gitmez; herkesin bilmesi gerekenlerin yeri `AGENTS.md` dosyasıdır. Notlar Copilot'a yeni sohbetin ilk metniyle gider. Parolaya benzeyen bir şey kaydedilmez.
 
 ### Sohbete nasıl devam ederim?
 
@@ -201,7 +201,7 @@ Mod, Copilot'un ne yapabileceğini ve size ne zaman soracağını belirler. Pane
 | **Sor** | Yalnızca okur ve cevap verir. | Komut çalıştıramaz, dosya değiştiremez. |
 | **Planla** | Okur ve plan çıkarır. | Komut çalıştıramaz, dosya değiştiremez. |
 | **Düzenle** | Dosyaları değiştirir, komut çalıştırır. | `git status` gibi birkaç güvenli komut dışında her komutta, dosya silerken ve uzun bir dosyayı baştan yazarken. |
-| **Otomatik** | Aynısını, ayrıntıları size sormadan yapar. | Yalnızca silen, geri alınamayan veya ağa çıkan komutlarda: `rm`, `sudo`, `git push`, `git reset`, `curl`, `ssh` gibi. Test, derleme ve paket kurma sormadan çalışır. |
+| **Otomatik** | Aynısını, ayrıntıları size sormadan yapar. | Yalnızca silen, geri alınamayan veya ağa çıkan komutlarda: `rm`, `sudo`, `git push`, `gh pr merge`, `kubectl delete`, `git reset`, `curl`, `ssh` gibi. Test, derleme ve paket kurma sormadan çalışır. |
 | **Deli Kuş** | Otomatik gibi çalışır. | **Hiçbir zaman.** Her komutu çalıştırır, dosya da siler. |
 
 > [!WARNING]
@@ -271,7 +271,7 @@ Küçük bir pencere tam olarak ne yapılacağını gösterir. Panelden de cevap
 
 **Copilot'un yaptığını nasıl geri alırım?** Panelde **dosya değişti** satırına, sonra **Geri al** düğmesine tıklayın. Neleri kapsadığı [yukarıda](#değişiklikleri-görün-geri-alın-commit-edin). Bir komutun sildiği şeye karşı yalnızca git veya yedek işe yarar; git altında bir klasör önermemizin nedeni bu.
 
-**İki klasörde aynı anda çalışabilir miyim?** Hayır, ama panelden klasör değiştirebilirsiniz. Her klasör kendi sohbetini hatırlar.
+**İki klasörde aynı anda çalışabilir miyim?** Hayır, ama panelden klasör değiştirebilirsiniz. Her klasör kendi sohbetini hatırlar. Copilot bir git worktree oluşturduysa panelden o klasörü seçin: orası kendi başına bir projedir.
 
 **Güvercin yeşilken ne yapmalıyım?** Sohbete normal şekilde devam edin; Copilot komut bloğu yazarsa kopyalayın.
 

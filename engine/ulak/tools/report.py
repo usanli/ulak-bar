@@ -3,16 +3,18 @@
 `@@ REPORT` takes no argument; text with it is ignored. The report comes from the session's log: the
 changes that stand and those that were taken back, the commands that were
 refused with their reasons, the commands and checks that failed, and the last
-lines of the latest failure. It covers the chats before a move too.
+lines of the latest failure, and the tests that passed. It covers the chats before a move too.
 """
 
 from __future__ import annotations
 
 import platform
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from ulak.core.project import test_commands
 from ulak.core.types import Action, ActionResult, Hunk, ReportProgress, ToolSpec
 from ulak.core.undo import UndoStore
 from ulak.tools.context import ToolContext
@@ -22,6 +24,8 @@ MAX_LISTED = 12
 MAX_LINE_CHARS = 300
 OUTPUT_LINES = 25
 OUTPUT_CHARS = 2_500
+# Commands that test something, besides those ulak finds in the project.
+_TEST = re.compile(r"\b(?:py|unit|jest|vi|c)?tests?\b|\bcheck\b|\blint\b", re.IGNORECASE)
 _FINE = ("ok", "applied", "already_applied")
 
 
@@ -45,6 +49,7 @@ def handle(action: Action, ctx: ToolContext) -> ActionResult:
     lines += _changes(ctx, events)
     lines += _refusals(events)
     lines += _failures(ctx, events)
+    lines += _passed(ctx, events)
     if len(lines) == 1:
         lines.append("Nothing was changed, refused or failed so far.")
     replies = sum(event.get("type") == "reply_received" for event in events)
@@ -132,6 +137,30 @@ def _failures(ctx: ToolContext, events: Iterable[Mapping[str, Any]]) -> list[str
         if end:
             lines.append(f"The end of the output of {_cut(command)} ({failure.turns[-1]}):\n{end}")
     return lines
+
+
+def _passed(ctx: ToolContext, events: Iterable[Mapping[str, Any]]) -> list[str]:
+    """The tests and checks whose latest run passed, and whether files changed after it."""
+    tests = test_commands(ctx.root)
+    found: dict[str, tuple[str, bool]] = {}
+    for event in events:
+        kind = event.get("type")
+        if kind in ("file_written", "file_deleted", "undo"):
+            found = {command: (turn, True) for command, (turn, _) in found.items()}
+        elif kind in ("command_run", "check_run"):
+            command = str(event.get("command", ""))
+            if kind == "command_run" and command not in tests and not _TEST.search(command):
+                continue
+            found.pop(command, None)
+            if event.get("exit_code") == 0:
+                found[command] = (str(event.get("turn", "")), False)
+    if not found:
+        return []
+    listed = [
+        f"- {_cut(command)} ({turn}{', files changed after that' if stale else ''})"
+        for command, (turn, stale) in found.items()
+    ]
+    return ["Tests that passed when they last ran:", _latest(listed, "\n")]
 
 
 def _end_of(ctx: ToolContext, ref: str) -> str:

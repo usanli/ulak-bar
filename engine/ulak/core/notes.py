@@ -16,7 +16,7 @@ from ulak.platform import fileops
 
 NOTES_FILE = "notes.md"
 MAX_NOTES = 30
-MAX_NOTE_CHARS = 300
+MAX_NOTE_CHARS = 1_000
 _MAX_BYTES = 100_000
 _BULLET = re.compile(r"^(?:[-*\u2022]\s+)")
 

@@ -191,6 +191,11 @@ class GitInfo:
         branch = "" if out is None else out.decode("utf-8", errors="replace").strip()
         return branch, self._ok("rev-parse", "--verify", "--quiet", "MERGE_HEAD") is not None
 
+    def commit(self) -> str:
+        """The commit HEAD names; "" when there is none yet."""
+        out = self._ok("rev-parse", "--verify", "--quiet", "HEAD")
+        return "" if out is None else out.decode("ascii", errors="replace").strip()
+
     def _prefix(self) -> str | None:
         """The root relative to the top level of the work tree (`sub/` or ""), or None."""
         out = self._ok("rev-parse", "--show-prefix")

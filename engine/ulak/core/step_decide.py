@@ -16,7 +16,7 @@ from typing import Any, Literal
 
 from ulak.core.edit.applier import BY_USER
 from ulak.core.session import RefusedBlock
-from ulak.core.step_core import MachineCore, _one_line, _refused_text
+from ulak.core.step_core import PROBLEM_VERB, MachineCore, _one_line, _refused_text
 from ulak.core.step_types import (
     REFUSALS_TO_STOP,
     REPEATED_REFUSAL,
@@ -40,9 +40,6 @@ from ulak.core.types import (
 
 # The results the next request would have carried, logged at that stop.
 RESULTS_FILE = "results.txt"
-# The verb in a problem line of a refused block: "block 2 (EDIT a.py): ..."
-# from the text codec, "call 2 (name): ..." from the tools codec.
-_PROBLEM_VERB = re.compile(r"(?:block|call) [0-9]+ \((?P<verb>[A-Za-z_][A-Za-z0-9_]*)")
 # The reason at the start of the summary of a refused write ("not_found").
 _REASON = re.compile(r"[A-Za-z_]+")
 # Whether two spellings of a path that differ in case name one file when
@@ -110,7 +107,7 @@ class DecideMixin(MachineCore):
         for problem in problems:
             if problem.block_index is None:
                 continue
-            match = _PROBLEM_VERB.match(problem.message)
+            match = PROBLEM_VERB.match(problem.message)
             verb = match.group("verb") if match is not None else ""
             shown = self._block_path(problem.path)
             found[(verb, self._refused_key(shown), problem.kind)] = shown
