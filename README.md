@@ -176,6 +176,8 @@ Copilot forgets everything when a chat ends. Ulak Bar keeps what matters and giv
 - **Tidy.** When files get long or lines lie in the wrong place, the page says so. **Tidy** copies a text that lets Copilot put them in order.
 - **Switch it off** with the switch at the top of the page. The files stay.
 
+**[The memory guide](docs/memory.md)** explains all of it with examples: the files, what a chat gets, projects, undo, limits and privacy.
+
 What your whole team should know belongs in `AGENTS.md` in the project, not in memory.
 
 > [!NOTE]

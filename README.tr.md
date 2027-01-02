@@ -173,6 +173,8 @@ Sohbet bitince Copilot her şeyi unutur. Ulak Bar önemli olanı saklar ve bir s
 - **Toparla.** Dosyalar uzayınca veya satırlar yanlış yerde kalınca sayfa bunu söyler. **Toparla**, Copilot'un onları düzene sokacağı metni kopyalar.
 - **Kapatmak** için sayfanın üstündeki anahtarı kullanın. Dosyalar yerinde kalır.
 
+**[Hafıza rehberi](docs/memory.tr.md)** hepsini örneklerle anlatır: dosyalar, sohbete ne gittiği, projeler, geri alma, sınırlar ve gizlilik.
+
 Ekibinizin de bilmesi gerekenlerin yeri hafıza değil, projedeki `AGENTS.md` dosyasıdır.
 
 > [!NOTE]
