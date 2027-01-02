@@ -12,7 +12,7 @@
 
 **Ulak Bar** menü çubuğunuzda durur ve tarayıcınızdaki Copilot sohbetini, Mac'inizdeki bir klasörde çalışan bir kodlama asistanına dönüştürür. Copilot dosyalarınızı okur, değiştirir ve komut çalıştırır; siz sohbetten hiç ayrılmazsınız. Ne zaman yapıştıracağınızı güvercin söyler.
 
-<p align="center"><img src="docs/images/panel-tr.png" width="880" alt="Ulak Bar paneli: durum, mod seçimi, klasörler ve ayarlar"></p>
+<p align="center"><img src="docs/images/panel-tr.png" width="880" alt="Ulak Bar paneli: durum, değişen dosyalar, hafıza, mod seçimi, klasörler ve ayarlar"></p>
 
 - **API anahtarı da tarayıcı eklentisi de gerekmez.** Zaten kullandığınız sohbetle çalışır.
 - **Her şey tek yerde.** Yapıştır, kopyala, yapıştır. Terminal yok, ikinci pencere yok.
@@ -156,6 +156,9 @@ Belgeyi proje klasörüne koyun ve sohbette adını söyleyin: "analiz.docx'i ok
 Sohbet bitince Copilot her şeyi unutur. Ulak Bar önemli olanı saklar ve bir sonraki sohbete verir.
 
 **Sohbette söylemeniz yeter:** "Ekranlarımız `OrderForm` dosyasındaki kalıba uyar, bunu hatırla", "Bundan sonra commit mesajlarını İngilizce yaz", "Ekranlarla ilgili satırı unut". Copilot verdiğiniz kararları, dosya değiştiren bir işin sonunda da neyin bitip neyin kaldığını kendiliğinden yazar. Önceden sormaz; her değişikliği panelde görürsünüz, sizinle ve kurallarınızla ilgili satırlar öne çıkar.
+
+<p align="center"><img src="docs/images/memory-tr.png" width="880" alt="Solda Copilot'un az önce yazdığı satırla panel, sağda her değişikliğin yanında Geri al düğmesi olan Hafıza sayfası"></p>
+<p align="center"><sub>Solda: panel, Copilot'un az önce ne yazdığını gösterir. Sağda: Hafıza sayfası, her değişikliğin yanında <b>Geri al</b>.</sub></p>
 
 | Ne saklar | Nerede | Kime gider |
 |---|---|---|

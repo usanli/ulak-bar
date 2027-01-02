@@ -12,7 +12,7 @@
 
 **Ulak Bar** lives in your menu bar and turns the Copilot chat in your browser into a coding assistant for a folder on your Mac. Copilot reads your files, changes them and runs commands, and you never leave the chat. The pigeon tells you when to paste.
 
-<p align="center"><img src="docs/images/panel-en.png" width="880" alt="The Ulak Bar panel: status, modes, folders and settings"></p>
+<p align="center"><img src="docs/images/panel-en.png" width="880" alt="The Ulak Bar panel: status, changed files, memory, modes, folders and settings"></p>
 
 *Ulak* is Turkish for messenger.
 
@@ -159,6 +159,9 @@ Put the document into the project folder and name it in the chat: "Read analysis
 Copilot forgets everything when a chat ends. Ulak Bar keeps what matters and gives it to the next one.
 
 **Just say it in the chat:** "Remember that our screens follow the pattern in `OrderForm`", "From now on write commit messages in English", "Forget the line about the screens". Copilot also keeps by itself what you decided and, after a task that changed files, what is done and what is left. It does not ask first; the panel shows each change, and lines about you and your rules stand out.
+
+<p align="center"><img src="docs/images/memory-en.png" width="880" alt="On the left the panel with the line Copilot just kept, on the right the Memory page with an Undo button beside each change"></p>
+<p align="center"><sub>Left: the panel shows what Copilot just kept. Right: the Memory page, with <b>Undo</b> beside every change.</sub></p>
 
 | It keeps | Where | Who gets it |
 |---|---|---|
