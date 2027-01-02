@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import os
 import time
 import unittest
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from tests.support.machine import default_config
 from tests.support.tempdir import TemporaryDirectory
@@ -29,6 +31,9 @@ class AppTestCase(unittest.TestCase):
         self.root.mkdir()
         self.global_dir = base / "config"
         self.global_dir.mkdir()
+        env = mock.patch.dict(os.environ, {"ULAK_HOME": str(self.global_dir)})
+        env.start()
+        self.addCleanup(env.stop)
         (self.root / "ulak.toml").write_bytes(b"")
         (self.root / "util.py").write_bytes(b"def helper(x):\n    return x + 1\n")
 

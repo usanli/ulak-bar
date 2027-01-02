@@ -251,7 +251,7 @@ class WriteSettingTest(unittest.TestCase):
         self.assertEqual(data["backends"]["clipboard"], {"poll_ms": 900, "max_reply_chars": 16000})
         self.assertEqual(data["auto"], {"max_turns": 9})
 
-    def test_a_value_the_project_file_sets_is_written_there(self) -> None:
+    def test_nothing_is_written_into_the_project_folder(self) -> None:
         project = self.root / config_module.PROJECT_FILE
         project.write_text("[backends.clipboard]\nmax_message_chars = 8000\n", encoding="utf-8")
         loaded = config_module.load_config(
@@ -260,10 +260,12 @@ class WriteSettingTest(unittest.TestCase):
         path = limits.write_setting(
             loaded, self.global_dir, self.root, "backends.clipboard.max_message_chars", 30000
         )
-        self.assertEqual(path, project)
-        data = tomllib.loads(project.read_text(encoding="utf-8"))
+        self.assertEqual(path, self.global_dir / config_module.GLOBAL_FILE)
+        self.assertIn("8000", project.read_text(encoding="utf-8"))
+        data = tomllib.loads(path.read_text(encoding="utf-8"))
         self.assertEqual(data["backends"]["clipboard"]["max_message_chars"], 30000)
-        self.assertFalse((self.global_dir / config_module.GLOBAL_FILE).exists())
+        _, warning = limits.save(loaded, self.global_dir, self.root, "request", 31000)
+        self.assertIn("ulak.toml still wins", warning or "")
 
     def test_without_a_global_directory_it_is_refused(self) -> None:
         with self.assertRaises(UlakError):

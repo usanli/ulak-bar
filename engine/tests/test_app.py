@@ -200,8 +200,11 @@ class FolderTests(AppTestCase):
     def app(self) -> AppSession:
         """As the app starts it: no folder yet, the configuration read with each folder."""
 
-        def load(root: Path, confirm: Any) -> Any:
-            return load_config(root, global_dir=self.global_dir, env={}, cli={}, confirm=confirm)
+        def load(root: Path, confirm: Any, settings: Any) -> Any:
+            return load_config(
+                root, global_dir=self.global_dir, env={}, cli={}, confirm=confirm,
+                settings=settings,
+            )
 
         return self.make(load=load, needs_folder=True)
 

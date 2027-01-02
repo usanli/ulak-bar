@@ -15,6 +15,15 @@ private func until(_ what: String, _ ok: () -> Bool) async throws {
     throw ServerError("timed out: \(what)")
 }
 
+/// Say yes to the question whether the folder is a new project in memory.
+@MainActor
+private func makeProject(_ driver: Driver) async throws {
+    try await until("the question about the folder") { driver.flow.prompt?.title == "Project memory" }
+    #expect(driver.flow.prompt?.titles?["o"] == "New project")
+    #expect(!driver.flow.asksPermission)
+    driver.answer("o")
+}
+
 @MainActor
 @Test(.enabled(if: launcher != nil))
 func aTaskRunsFromTheClipboardOnly() async throws {
@@ -36,6 +45,7 @@ func aTaskRunsFromTheClipboardOnly() async throws {
     defer { driver.stop() }
     driver.open(project.path, command: [launcher!], environment: environment, home: home)
 
+    try await makeProject(driver)
     try await until("first request") { driver.flow.light == .pasteAndType || driver.flow.light == .trouble }
     #expect(driver.flow.detail.isEmpty || driver.flow.light == .pasteAndType, "\(driver.flow.detail)")
     #expect(clipboard.hasPrefix("# ulak t1 "))
@@ -110,6 +120,7 @@ func autoAsksForDeletionsAndMadBirdForNothing() async throws {
     driver.place = { clipboard = $0 }
     defer { driver.stop() }
     driver.open(project.path, mode: .auto, command: [launcher!], environment: environment, home: home)
+    try await makeProject(driver)
     try await until("first request") { clipboard.hasPrefix("# ulak t1 ") }
 
     // Ordinary commands run; the first deletion asks, and the button ends all questions.
@@ -166,6 +177,7 @@ func aFinishedTaskAsksForNoPasteAndTheChatGoesOn() async throws {
     driver.place = { clipboard = $0 }
     defer { driver.stop() }
     driver.open(project.path, mode: .mad, command: [launcher!], environment: environment, home: base)
+    try await makeProject(driver)
     try await until("first request") { clipboard.hasPrefix("# ulak t1") }
     let first = clipboard
     driver.pasted()
@@ -197,16 +209,18 @@ func notesAndReportsAreAnswered() async throws {
     driver.place = { clipboard = $0 }
     defer { driver.stop() }
     driver.open(project.path, mode: .plan, command: [launcher!], environment: environment, home: base)
+    try await makeProject(driver)
     try await until("first request") { clipboard.hasPrefix("# ulak t1") }
     driver.pasted()
 
+    // A note alone needs no answer, so there is nothing to paste.
+    let first = clipboard
     driver.copied("Not aldım.\n````\n@@ REPLY t1\n@@ NOTE\nSekme kullan\n@@ END\n````")
-    try await until("the note is kept") { clipboard.hasPrefix("# ulak t2") }
-    #expect(driver.flow.light == .paste)
-    #expect(clipboard.contains("NOTE Sekme kullan: kept"))
-    driver.pasted()
+    try await until("the note is kept") { driver.flow.light == .done }
+    #expect(clipboard == first)
+    #expect(driver.flow.memoryLines == ["project/project.md: + Sekme kullan"])
 
-    driver.copied("````\n@@ REPLY t2\n@@ REPORT\n@@ END\n````")
+    driver.copied("````\n@@ REPLY t1\n@@ REPORT\n@@ END\n````")
     try await until("the report") { clipboard.hasPrefix("# ulak t3") }
     #expect(clipboard.contains("REPORT: 2 replies so far"))
     driver.pasted()
@@ -234,6 +248,7 @@ func longCommandsRunWholeAndTheChatDoesNotFallBack() async throws {
     driver.place = { clipboard = $0 }
     defer { driver.stop() }
     driver.open(project.path, mode: .auto, command: [launcher!], environment: environment, home: base)
+    try await makeProject(driver)
     try await until("first request") { clipboard.hasPrefix("# ulak t1") }
     driver.pasted()
     driver.copied("@@ REPLY t1\n@@ RUN cat > h.md <<'HANDOFF'\n# Devir\n\nBitti\nHANDOFF")
@@ -245,7 +260,7 @@ func longCommandsRunWholeAndTheChatDoesNotFallBack() async throws {
     try await until("the long command") { driver.flow.light == .approval || clipboard.hasPrefix("# ulak t3") }
     if driver.flow.light == .approval { driver.answer("y") }
     try await until("its results") { clipboard.hasPrefix("# ulak t3") }
-    #expect(clipboard.contains("uzun") && clipboard.contains("NOTE iki: kept"))
+    #expect(clipboard.contains("uzun") && clipboard.contains("NOTE iki: ok, kept in project/project.md"))
     driver.pasted()
     driver.copied("````\n@@ REPLY t4\n@@ REPORT\n````")
     try await until("the report") { clipboard.contains("REPORT: 3 replies so far") }
@@ -287,6 +302,7 @@ func fittingLimitsKeepLongOutputsInOneMessage(fitting: Bool) async throws {
     driver.place = { clipboard = $0 }
     defer { driver.stop() }
     driver.open(project.path, mode: .mad, command: [launcher!], environment: environment, home: base)
+    try await makeProject(driver)
     try await until("first request") { clipboard.hasPrefix("# ulak t1") }
     driver.copied("````\n@@ REPLY t1\n@@ RUN seq 1 9000\n@@ RUN seq 1 8000\n````")
     try await until("second request") { clipboard.hasPrefix("# ulak t2") }
@@ -333,6 +349,7 @@ func changesAreShownUndoneAndCommitted() async throws {
     driver.place = { clipboard = $0 }
     defer { driver.stop() }
     driver.open(project.path, mode: .auto, command: [launcher!], environment: environment, home: base)
+    try await makeProject(driver)
     try await until("first request") { clipboard.hasPrefix("# ulak t1") }
     driver.pasted()
     driver.copied(
@@ -360,4 +377,68 @@ func changesAreShownUndoneAndCommitted() async throws {
     #expect(try git("show", "--format=", "--name-only") == "calc.py")
     // A second time the list is out of date.
     await #expect(throws: ServerError.self) { _ = try await driver.commit(review.files, "again") }
+}
+
+/// Memory changes without a paste, and the user can see them and take them back.
+@MainActor
+@Test(.enabled(if: launcher != nil))
+func memoryIsKeptShownAndTakenBack() async throws {
+    let files = FileManager.default
+    let base = files.temporaryDirectory.appendingPathComponent("ulak-bar-test-\(UUID().uuidString)")
+    defer { try? files.removeItem(at: base) }
+    let project = base.appendingPathComponent("p")
+    try files.createDirectory(at: project, withIntermediateDirectories: true)
+    var environment = ProcessInfo.processInfo.environment
+    environment["ULAK_CONFIG_DIR"] = base.appendingPathComponent("config").path
+    let rules = base.appendingPathComponent("config/memory/core/rules.md")
+    func kept() throws -> String { try String(contentsOf: rules, encoding: .utf8) }
+    var clipboard = ""
+    let driver = Driver()
+    driver.place = { clipboard = $0 }
+    defer { driver.stop() }
+    driver.open(project.path, command: [launcher!], environment: environment, home: base)
+    try await makeProject(driver)
+    try await until("first request") { clipboard.hasPrefix("# ulak t1") }
+    let first = clipboard
+    driver.pasted()
+
+    driver.copied("Tamam.\n````\n@@ REPLY t1\n@@ MEM ADD core/rules.md Never push to main.\n````")
+    try await until("kept") { driver.flow.light == .done }
+    #expect(clipboard == first)
+    #expect(driver.flow.memoryLines == ["core/rules.md: + Never push to main."])
+    #expect(try kept().contains("Never push to main."))
+    // The chat still counts t1; its next answers go to the open texts all the same.
+    for text in ["Write commits in English.", "Ask before you delete."] {
+        driver.copied("````\n@@ REPLY t1\n@@ MEM ADD core/rules.md \(text)\n````")
+        try await until("the next line") { driver.flow.memoryLines == ["core/rules.md: + \(text)"] }
+        try await until("its end") { driver.flow.light == .done }
+        #expect(clipboard == first)
+        #expect(driver.flow.detail != Flow.olderReply)
+    }
+
+    let page = try #require(try await driver.memory())
+    #expect(page.enabled && page.git == "ok" && page.project?.slug == "p" && page.chat.count == 3)
+    #expect(Memory.isCore(page.chat[0].lines[0]))
+    try await driver.undoMemory(page.chat[0])
+    #expect(try !kept().contains("Ask before"))
+    #expect(driver.flow.light == .pasteAndType)
+    try await until("the note") { clipboard.hasPrefix("I changed memory myself:") }
+    #expect(clipboard.contains("- gone from core/rules.md: Ask before you delete."))
+    driver.pasted()
+    let undone = try #require(try await driver.memory()?.chat.first)
+    #expect(undone.undone)
+    try await driver.undoMemory(undone)
+    #expect(try kept().contains("Ask before"))
+    driver.pasted()
+
+    // Tidying is a text of its own, and its answer goes to the open text.
+    try await driver.tidyMemory()
+    try await until("the text to tidy") { clipboard.hasPrefix("Tidy memory now") }
+    driver.pasted()
+    driver.copied("````\n@@ REPLY t1\n@@ MEM NEW project/project.md A small test\n````")
+    try await until("tidied") { driver.flow.memoryLines.first?.hasPrefix("project/project.md") == true }
+
+    try await until("the end") { driver.flow.light == .done }
+    try await driver.memory("settings", ["enabled": false])
+    #expect(try await driver.memory()?.enabled == false)
 }

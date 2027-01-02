@@ -1,0 +1,17 @@
+{
+  "actions": [
+    {
+      "type": "MemoryCommand",
+      "sub": "ADD",
+      "mem_path": "project/project.md",
+      "section": "commands",
+      "words": "",
+      "lines": [
+        "- all tests: `pytest -q 2>&1 | tail`",
+        "- `List<String>` is what the parser returns"
+      ],
+      "unescaped": true
+    }
+  ],
+  "problems": []
+}

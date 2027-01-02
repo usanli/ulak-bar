@@ -9,15 +9,19 @@ configuration, the home folder, git or the network.
 from __future__ import annotations
 
 import dataclasses
+import os
 import unittest
 from collections import deque
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
 from typing import Any
+from unittest import mock
 
 from tests.support.tempdir import TemporaryDirectory
 from ulak.core.config import CheckConfig, Config, load_config
+from ulak.core.home import ulak_home
 from ulak.core.loop import StepMachine, TickOutcome, make_machine
+from ulak.core.memory.store import Project
 from ulak.core.session import Session
 from ulak.core.types import Mode
 
@@ -82,8 +86,14 @@ class MachineRepo:
         max_turns: int = 15,
         io: ScriptedIO | None = None,
         files: Mapping[str, str | bytes] | None = None,
+        project: str | None = None,
     ) -> None:
         self.root = root
+        self.project = Project(project, project) if project is not None else None
+        if project is not None:
+            settings = ulak_home() / "project-settings" / f"{project}.toml"
+            settings.parent.mkdir(parents=True, exist_ok=True)
+            settings.touch()
         if files:
             self.write(files)
         base = config if config is not None else default_config()
@@ -110,7 +120,9 @@ class MachineRepo:
         return (self.root / rel).read_bytes().decode("utf-8")
 
     def machine(self) -> StepMachine:
-        return make_machine(self.root, self.session, self.config, self.io)
+        return make_machine(
+            self.root, self.session, self.config, self.io, project=self.project
+        )
 
     def start(self) -> StepMachine:
         """A machine that has made its first text."""
@@ -171,6 +183,13 @@ class MachineTestCase(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        home = TemporaryDirectory()
+        self.addCleanup(home.cleanup)
+        # ulak's own folder, with the memory of this test.
+        self.home = Path(home.name).resolve()
+        env = mock.patch.dict(os.environ, {"ULAK_HOME": str(self.home)})
+        env.start()
+        self.addCleanup(env.stop)
 
     def repo(self, **kwargs: Any) -> MachineRepo:
         return MachineRepo(self.root, **kwargs)

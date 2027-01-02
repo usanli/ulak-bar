@@ -15,6 +15,7 @@ from collections.abc import Sequence
 from typing import Any, Literal
 
 from ulak.core.edit.applier import BY_USER
+from ulak.core.protocol import MEM
 from ulak.core.session import RefusedBlock
 from ulak.core.step_core import PROBLEM_VERB, MachineCore, _one_line, _refused_text
 from ulak.core.step_types import (
@@ -33,8 +34,8 @@ from ulak.core.types import (
     ParseProblem,
     PolicyRefusal,
     RunCommand,
-    SaveNote,
     UndoChange,
+    is_memory_write,
 )
 
 
@@ -61,6 +62,10 @@ class DecideMixin(MachineCore):
             state.pending_results = [
                 result for result in state.pending_results if not isinstance(result.action, Finish)
             ]
+        elif self._only_memory():
+            count = len(self.memory.entries)
+            said = f"memory: {count} change{'' if count == 1 else 's'}"
+            return self._end_message("DONE", said, by="memory")
         repeated = [block for block in state.refused_blocks if block.times >= REFUSALS_TO_STOP]
         if repeated:
             # Before the limits: when both apply, this reason says what to do.
@@ -109,6 +114,8 @@ class DecideMixin(MachineCore):
                 continue
             match = PROBLEM_VERB.match(problem.message)
             verb = match.group("verb") if match is not None else ""
+            if verb == MEM:
+                continue  # told again each time, and no reason to stop
             shown = self._block_path(problem.path)
             found[(verb, self._refused_key(shown), problem.kind)] = shown
         for result in results:
@@ -180,6 +187,22 @@ class DecideMixin(MachineCore):
         blocks = "; ".join(_refused_text(block) for block in repeated)
         return self._end_message("STOPPED", f"{REPEATED_REFUSAL} ({blocks})")
 
+    def _only_memory(self) -> bool:
+        """Whether the reply only changed memory, and that answers the user's message.
+
+        In the middle of a task that changes files the results go back, as the
+        model may have more to do.
+        """
+        state = self.state
+        results = state.pending_results
+        answers = state.mode in ("ask", "plan") or state.turns_total - state.turns_base == 1
+        return (
+            bool(results)
+            and answers
+            and all(is_memory_write(r.action) and r.status == "ok" for r in results)
+            and not self._last_problems()
+        )
+
     def _model_must_see(self) -> bool:
         """Whether the model has to see the results although it said DONE.
 
@@ -189,8 +212,8 @@ class DecideMixin(MachineCore):
         if self._last_problems():
             return True
         for result in self.state.pending_results:
-            quiet = (*WRITE_ACTIONS, RunCommand, CheckProject, UndoChange, SaveNote, Finish)
-            if not isinstance(result.action, quiet):
+            quiet = (*WRITE_ACTIONS, RunCommand, CheckProject, UndoChange, Finish)
+            if not isinstance(result.action, quiet) and not is_memory_write(result.action):
                 return True
             if result.status not in ("ok", "applied", "already_applied"):
                 return True
@@ -198,19 +221,22 @@ class DecideMixin(MachineCore):
                 return True
         return False
 
-    def _end_message(self, name: Literal["DONE", "STOPPED"], text: str) -> TickOutcome:
+    def _end_message(
+        self, name: Literal["DONE", "STOPPED"], text: str, *, by: str = "done"
+    ) -> TickOutcome:
         """The user's message is done with, or stopped; the next one goes on in the same chat."""
         state = self.state
         state.state = "IDLE"
         field = "summary" if name == "DONE" else "reason"
         self.session.append_event(
             "state_changed",
-            **{"turn": f"t{state.turn}", "from": self._persisted, "to": "IDLE", field: text},
+            **{"turn": f"t{state.turn}", "from": self._persisted, "to": "IDLE", field: text,
+               "by": by if name == "DONE" else "stopped"},
         )
         self._persisted = "IDLE"
         # The map stays: the next message may need its placeholders.
         self._save()
-        return Finished(text) if name == "DONE" else Stopped(text)
+        return Finished(text, by) if name == "DONE" else Stopped(text)
 
     def _idle_outcome(self) -> TickOutcome:
         """The Finished or Stopped that ended the last message, from the event log."""
@@ -222,4 +248,6 @@ class DecideMixin(MachineCore):
         if isinstance(reason, str):
             return Stopped(reason)
         summary = last.get("summary")
-        return Finished(summary if isinstance(summary, str) else "")
+        return Finished(
+            summary if isinstance(summary, str) else "", str(last.get("by") or "done")
+        )

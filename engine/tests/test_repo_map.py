@@ -20,6 +20,7 @@ from ulak.core.context.ignore import IgnoreRules
 from ulak.core.context.repo_map import (
     RepoMap,
 )
+from ulak.core.home import state_dir
 from ulak.core.policy import PathPolicy
 from ulak.core.redact.rules import SECRET_FILE_PATTERNS
 from ulak.core.textfile import TextFileError, TextFileStore
@@ -55,7 +56,7 @@ class RepoMapTestCase(unittest.TestCase):
         tmp = TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
-        self.cache_path = self.root / ".ulak" / "cache" / "outlines.json"
+        self.cache_path = state_dir(self.root) / "cache" / "outlines.json"
 
     def write(self, files: Mapping[str, str | bytes], *, age: float = 100.0) -> None:
         """Create files; their mtime is set `age` seconds in the past."""
@@ -355,7 +356,7 @@ class CacheTests(RepoMapTestCase):
             listing(self.make())
         targets = [Path(call.args[0]) for call in write.call_args_list]
         self.assertIn(self.cache_path, targets)
-        self.assertEqual((self.root / ".ulak" / ".gitignore").read_bytes(), b"*\n")
+        self.assertFalse((self.root / ".ulak").exists())
         self.assertEqual(
             sorted(p.name for p in self.cache_path.parent.iterdir()), ["outlines.json"]
         )

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ulak.core.memory.render import count_profile_asked
 from ulak.core.step_core import MachineCore, _refused_text
 from ulak.core.step_types import REFUSALS_TO_STOP, REFUSALS_TO_WARN, Prepared, TickOutcome
 from ulak.core.text import join
@@ -40,6 +41,8 @@ class RequestMixin(MachineCore):
         self._save_map()
         submission = self.relay.send(text.sections, turn_id)
         self.texts.record(text, turn_id)
+        if text.asks_profile:
+            count_profile_asked(self.memory)
         state.turn += 1
         state.submission = submission
         state.chat_turns += 1

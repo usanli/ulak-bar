@@ -17,11 +17,11 @@ from __future__ import annotations
 
 import re
 import sys
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from ulak.core import notes, prompts
+from ulak.core import prompts
 from ulak.core.config import Config
 from ulak.core.context.dense import dense_map
 from ulak.core.context.ledger import Ledger
@@ -31,6 +31,10 @@ from ulak.core.context.repo_map import MapEntry, RepoMap, clean
 from ulak.core.documents import is_document
 from ulak.core.edit.matcher import escape_at_line
 from ulak.core.gitinfo import GitInfo
+from ulak.core.memory import messages as memory_messages
+from ulak.core.memory import render
+from ulak.core.memory.history import note as undo_note
+from ulak.core.memory.store import MemoryStore
 from ulak.core.project import test_commands
 from ulak.core.redact.redactor import PLACEHOLDER_RE, Redactor
 from ulak.core.session import SessionState
@@ -44,6 +48,7 @@ from ulak.core.types import (
     FindInFiles,
     Finish,
     ListTree,
+    MemoryCommand,
     Mode,
     PolicyRefusal,
     ReadFile,
@@ -59,6 +64,13 @@ from ulak.tools import ToolRegistry
 RULES_EVERY = 20
 # The dense map takes at most this much of the first text.
 MAX_MAP_CHARS = 30_000
+# With memory the map gets at least this much; the text takes more messages then.
+MAP_FLOOR = 2_000
+# As much is enough when that keeps the text in one message.
+MAP_ONE = 600
+# The header of a part, and what cutting between sections leaves empty in one.
+PART_HEADER = 100
+PART_LOSS = 300
 # Project instructions (AGENTS.md) in the first text; the rest is one READ away.
 MAX_INSTRUCTIONS_CHARS = 12_000
 INSTRUCTIONS_FALLBACKS = (".github/copilot-instructions.md",)
@@ -68,9 +80,7 @@ READ_RESERVE = 2_000
 CONTENTS_SHARE = 3
 # The beginning sent with such a list is at most this part of a message.
 BEGINNING_SHARE = 5
-# The notes for later chats take at most this part of the first text.
-NOTES_SHARE = 6
-# The beginning of a note that names it in a result.
+# The beginning of a memory command that names it in a result.
 MAX_NOTE_SHOWN = 60
 # How many files a line about changed files names.
 MAX_NAMED = 12
@@ -84,6 +94,8 @@ ERROR_LINES_AROUND = 8
 OUTLINE_PARTIAL = (0, 0)
 MESSAGE_HEADING = "## My message"
 
+# A parser problem of a memory command.
+_MEMORY_PROBLEM = re.compile(r"block \d+ \((?:MEM|NOTE)\b")
 _BACKTICKS = re.compile(r"`+")
 # "src/a.py:12", "src/a.py(12", and Python's 'File "src/a.py", line 12'.
 _PLACE = re.compile(
@@ -114,6 +126,8 @@ class Text:
     blocked: list[str] = field(default_factory=list)
     # For the user: something of the project that could not go along.
     warnings: list[str] = field(default_factory=list)
+    # Whether the model is told to ask about the user for the memory.
+    asks_profile: bool = False
 
     @property
     def size(self) -> int:
@@ -156,9 +170,15 @@ def argument(action: Action) -> str:
         first = " ".join(first.split())
         return f"{first} ... ({len(more) + 1} lines)" if more else first
     if isinstance(action, SaveNote):
-        text = action.text if len(action.text) <= MAX_NOTE_SHOWN else action.text[:MAX_NOTE_SHOWN] + "..."
+        text = _beginning(action.text)
         return f"forget {text}" if action.forget else text
+    if isinstance(action, MemoryCommand):
+        return _beginning(" ".join(f"{action.sub} {action.mem_path} {action.words}".split()))
     return "" if isinstance(action, (Finish, CheckProject, ReportProgress)) else action.path
+
+
+def _beginning(text: str) -> str:
+    return text if len(text) <= MAX_NOTE_SHOWN else text[:MAX_NOTE_SHOWN] + "..."
 
 
 class TextBuilder:
@@ -177,6 +197,7 @@ class TextBuilder:
         reply_chars: int,
         max_chars: int,
         git: GitInfo | None = None,
+        memory: MemoryStore | None = None,
     ) -> None:
         self.root = Path(root)
         self.config = config
@@ -188,6 +209,7 @@ class TextBuilder:
         self.reply_chars = reply_chars
         self.max_chars = max_chars
         self.git = git
+        self.memory = memory if memory is not None and memory.enabled else None
 
     # The two kinds of text
 
@@ -213,8 +235,13 @@ class TextBuilder:
                 example=self._example(mode, turn_id),
             ),
             f"## Commands\n{self._rules(mode, turn_id)}",
-            f"## Mode\n{self._mode(mode)}",
         ]
+        if self.memory is not None:
+            text.sections.append(render.guide(self.memory.limits.line_chars, turn_id))
+        text.sections.append(f"## Mode\n{self._mode(mode)}")
+        if self.memory is not None:
+            render.take_note(self.memory)  # about the chat before; this one starts from the files
+            text.sections.append(self._held(text, self.memory))
         entries, truncated = self.repo_map.entries()
         recent = self._recent()
         text.sections.append(
@@ -223,22 +250,63 @@ class TextBuilder:
         instructions = self._instructions(text)
         if instructions:
             text.sections.append(instructions)
-        kept = self._notes(text)
-        if kept:
-            text.sections.append(kept)
         earlier = self._earlier(text, state, changed)
         last = f"{MESSAGE_HEADING}\n{message}"
-        room = self.max_chars - text.size - sum(len(s) + 2 for s in earlier) - len(last) - 200
-        shown = dense_map(entries, recent, max(min(MAX_MAP_CHARS, room), 0), truncated)
-        if shown:
+
+        def whole(room: int) -> list[str]:
+            """All sections, with a map of at most `room` characters."""
+            shown = dense_map(entries, recent, max(min(MAX_MAP_CHARS, room), 0), truncated)
+            if not shown:
+                return [*text.sections, *earlier, last]
             shown = escape_content(self._safe(text, shown, "the file list"))
-            text.sections.append(
+            files = (
                 "## Files\nA folder per block, a file per line: name, number of lines, what it "
                 f"defines (... when there is more).\n\n{shown}"
             )
-        text.sections.extend(earlier)
-        text.sections.append(last)
+            return [*text.sections, files, *earlier, last]
+
+        if self.memory is None:
+            room = self.max_chars - text.size - sum(len(s) + 2 for s in earlier) - len(last) - 200
+            text.sections = whole(room)
+        else:
+            text.sections = self._fitted(whole, len(join([*text.sections, *earlier, last])))
         return text
+
+    def _fitted(self, whole: Callable[[int], list[str]], size: int) -> list[str]:
+        """The sections with the map that fills the messages the rest needs anyway.
+
+        `size` is the length of the text without the map. Memory is never cut,
+        so with it a text may take more than one message.
+        """
+        each = max(self.max_chars - PART_HEADER, 1)
+        count = 1
+        while True:
+            floor = MAP_ONE if count == 1 else MAP_FLOOR
+            spare = count * (each - PART_LOSS) - size
+            if spare >= floor or each <= PART_LOSS:
+                break
+            count += 1
+        budget = min(MAX_MAP_CHARS, max(spare, floor))
+        sections = whole(budget)
+        for _ in range(3):
+            try:
+                made = split_parts(sections, self.max_chars, "t1")
+            except ValueError:
+                break  # the relay says what is wrong
+            if len(made) <= count or budget <= floor:
+                break
+            budget = max(budget - sum(map(len, made[count:])) - PART_LOSS, floor)
+            sections = whole(budget)
+        return sections
+
+    def _held(self, text: Text, memory: MemoryStore) -> str:
+        """What memory holds, and what should be tidied there."""
+        held = render.holds(memory)
+        for label, rules in held.redacted.items():
+            text.redacted[label] = dict(rules)
+        text.warnings += held.warnings
+        text.asks_profile = held.asks_profile
+        return escape_content(held.text)
 
     def following(
         self,
@@ -255,17 +323,31 @@ class TextBuilder:
         title = f"# ulak {turn_id}"
         if changed_mode:
             title += f" (session {state.session_id}, mode {mode})"
-        broken = bool(problems) or any(
+        other = [p for p in problems if not _MEMORY_PROBLEM.match(p)]
+        broken = bool(other) or any(
             isinstance(r.action, WRITE_ACTIONS) and r.status == "refused"
             for r in state.pending_results
         )
         end = [escape_content(self._redact(problem)) for problem in problems]
         if changed_mode:
             end.append(self._mode(mode))
-        if changed_mode or broken or state.chat_turns % RULES_EVERY == 0:
+        reads_memory = any(
+            isinstance(r.action, MemoryCommand) and r.action.sub == "READ" and r.status == "ok"
+            for r in state.pending_results
+        )
+        end += self._about_memory(
+            state,
+            wrong=len(other) < len(problems),
+            later=message is not None or reads_memory or changed_mode,
+        )
+        due = state.rules_repeat_pending or state.chat_turns % RULES_EVERY == 0
+        # Put off when what was read needs the room.
+        state.rules_repeat_pending = due and reads_memory and not (changed_mode or broken)
+        if changed_mode or broken or (due and not reads_memory):
             end.append(f"## Commands\n{self._rules(mode, turn_id)}")
         else:
             name = "short_change" if self._changes(mode) else "short_look"
+            name += "" if self.memory is not None else "_nomem"
             end.append(prompts.render(name, turn_id=turn_id, reply_chars=f"{self.reply_chars:,}"))
         if message is not None:
             end.append(f"{MESSAGE_HEADING}\n{message}")
@@ -279,6 +361,29 @@ class TextBuilder:
         text.sections.extend(end)
         text.sections[0] = f"{title}\n\n{text.sections[0]}"
         return text
+
+    def _about_memory(self, state: SessionState, *, wrong: bool, later: bool) -> list[str]:
+        """What a later text says about memory itself.
+
+        `wrong`: a memory command could not be read. `later`: this text has no
+        room for the guide, or may not be seen by the user.
+        """
+        memory = self.memory
+        if memory is None:
+            return []
+        out: list[str] = []
+        undone = undo_note(render.take_note(memory))
+        if undone:
+            out.append(escape_content(self._redact(undone)))
+        wrong = wrong or any(r.code in memory_messages.FORM_CODES for r in state.pending_results)
+        if wrong:
+            out.append("The memory commands:\n" + render.commands(memory.limits.line_chars))
+        due = state.chat_turns % RULES_EVERY == RULES_EVERY // 2
+        if due or state.memory_repeat_pending:
+            state.memory_repeat_pending = later
+            if not later:
+                out.append(render.again(memory.limits.line_chars))
+        return out
 
     def record(self, text: Text, turn_id: str) -> None:
         """Remember which files the model has now seen, and how much of them."""
@@ -307,7 +412,11 @@ class TextBuilder:
     def _listed(self, mode: Mode) -> list[ToolSpec]:
         """The commands named to the model. DONE says what changed, so it is not
         for a mode that changes nothing, where ulak still accepts it."""
-        specs = self.registry.for_mode(mode)
+        specs = [
+            spec
+            for spec in self.registry.for_mode(mode)
+            if spec.listed and (self.memory is not None or spec.action_type is not MemoryCommand)
+        ]
         return [s for s in specs if self._changes(mode) or s.action_type is not Finish]
 
     def _rules(self, mode: Mode, turn_id: str) -> str:
@@ -323,6 +432,8 @@ class TextBuilder:
 
     def _mode(self, mode: Mode) -> str:
         text = prompts.render(f"mode_{mode}")
+        if self.memory is None:
+            text = text.replace(", except MEM.", ".")
         if not self._changes(mode):
             return text
         checks = self.config.checks
@@ -415,21 +526,6 @@ class TextBuilder:
             return f"{head}\n\n{body}"
         return ""
 
-    def _notes(self, text: Text) -> str:
-        """The notes earlier chats kept (NOTE), the latest of them when all are too long."""
-        room = self.max_chars // NOTES_SHARE
-        lines: list[str] = []
-        for note in reversed(notes.read(self.root)[-notes.MAX_NOTES :]):
-            line = "- " + escape_content(self._note(text, note, "/<the notes>"))
-            line = line[: notes.MAX_NOTE_CHARS + 50]
-            room -= len(line) + 1
-            if room < 0:
-                break
-            lines.insert(0, line)
-        if not lines:
-            return ""
-        return "## Notes\nWhat you noted for later in earlier chats:\n" + "\n".join(lines)
-
     def _earlier(self, text: Text, state: SessionState, changed: Sequence[str]) -> list[str]:
         """What a new chat has to know about the ones before it in this session."""
         if state.turns_total == 0:
@@ -472,6 +568,13 @@ class TextBuilder:
         head = f"{verb} {argument(action)}".rstrip()
         if isinstance(action, ReadFile) and result.status == "ok":
             return f"{head}: {self._file(text, action, result.detail, room - len(head))}"
+        if (
+            isinstance(action, MemoryCommand)
+            and action.sub == "READ"
+            and result.status == "ok"
+            and not result.summary
+        ):
+            return f"{head}: {self._memory_file(text, action, room - len(head))}"
         summary = " ".join(result.summary.split())
         detail = result.detail.strip("\n")
         if result.status == "applied":
@@ -491,6 +594,9 @@ class TextBuilder:
                 status += f" {summary}" if summary.startswith("by user") else f", {summary}"
             if detail and "\n" not in detail and len(detail) <= 300:
                 status, detail = f"{status}: {detail}", ""
+            elif isinstance(action, (MemoryCommand, SaveNote)):
+                why, _, detail = detail.partition("\n")
+                status += f": {why}"
         line = f"{head}: {escape_content(status)}"
         if not detail:
             return line
@@ -500,6 +606,41 @@ class TextBuilder:
         if isinstance(action, (RunCommand, CheckProject)) and result.exit_code not in (None, 0):
             section += self._error_places(text, result.detail)
         return section
+
+    def _memory_file(self, text: Text, action: MemoryCommand, room: int) -> str:
+        """The rest of a MEM READ's line, and the file, or the part of it asked for."""
+        memory = self.memory
+        if memory is None:
+            return "memory is off in the settings"
+        try:
+            rel = memory.readable(action.mem_path)
+            lines = memory.read_lines(rel)
+            updated = memory.updated(rel)
+        except (UlakError, OSError) as error:
+            return f"cannot be read: {self._redact(str(error))}"
+        content = self._note(text, "\n".join(lines), f"/<memory>/{rel}")
+        count = sum(1 for line in lines if line.startswith("- "))
+        said = f"{count} line{'' if count == 1 else 's'}"
+        if updated:
+            said += f", updated {updated}"
+        body = escape_content(content)
+        number = int(action.words or 0)
+        if not number and len(body) + 200 <= room:
+            return f"{said}\n{fenced(body)}"
+        # Parts of one size whatever the room is, so that their numbers stay.
+        every = _memory_parts(body, self.max_chars - self.max_chars // 5 - 1_500)
+        number = number or 1
+        if number > len(every):
+            return f"refused: {memory_messages.TEXTS['R-NOPART'].format(n=len(every))}"
+        part = every[number - 1]
+        if len(part) + 200 > room:
+            return "not sent, there is no room left in this text; MEM READ it again"
+        if len(every) > 1:
+            said += f", part {number} of {len(every)}"
+        found = f"{said}\n{fenced(part)}"
+        if number < len(every):
+            found += f"\nGo on with `@@ MEM READ {action.mem_path} {number + 1}`."
+        return found
 
     def _file(self, text: Text, action: ReadFile, note: str, room: int) -> str:
         """The rest of a READ's line, and the file or the lines asked for."""
@@ -739,6 +880,23 @@ def _without_levels(detail: str) -> str:
         elif match["note"]:
             kept.append(f"change {match['number']}: {match['note']}")
     return "\n".join(kept).strip("\n")
+
+
+def _memory_parts(body: str, size: int) -> list[str]:
+    """`body` in parts of at most about `size`, cut at line ends, before a heading if one is near."""
+    out: list[str] = []
+    lines: list[str] = []
+    used = 0
+    for line in body.split("\n"):
+        if lines and used + len(line) + 1 > max(size, 500):
+            heads = [n for n, one in enumerate(lines) if one.startswith("## ")]
+            cut = heads[-1] if heads and heads[-1] > len(lines) // 2 else len(lines)
+            out.append("\n".join(lines[:cut]))
+            lines = lines[cut:]
+            used = sum(len(one) + 1 for one in lines)
+        lines.append(line)
+        used += len(line) + 1
+    return [*out, "\n".join(lines)]
 
 
 # Parts

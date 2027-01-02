@@ -29,13 +29,28 @@ from ulak.app import review, sizes
 from ulak.core.baseline import record_baseline
 from ulak.core.config import ApprovalMode, Config
 from ulak.core.gitinfo import GitInfo
-from ulak.core.loop import StepMachine, Stopped, TickOutcome, WaitingForReply, make_machine
+from ulak.core.home import memory_lock, read_folder, set_up, ulak_home, update_folder
+from ulak.core.loop import (
+    Finished,
+    StepMachine,
+    Stopped,
+    TickOutcome,
+    WaitingForReply,
+    make_machine,
+    open_memory,
+)
+from ulak.core.memory import messages, migrate, paths, projects, render, settings
+from ulak.core.memory.history import History
+from ulak.core.memory.history import note as undo_note
+from ulak.core.memory.settings import Settings
+from ulak.core.memory.store import MemoryStore, Project
 from ulak.core.project import refused_folder
 from ulak.core.redact import Redactor
 from ulak.core.redact.rules import SECRET_FILE_PATTERNS
 from ulak.core.relay import NAME
-from ulak.core.session import FINISHED_STATES, Session
+from ulak.core.session import FINISHED_STATES, Session, prune
 from ulak.core.types import Mode, ModelReply, UlakError
+from ulak.platform import fileops
 
 # How many blocks are kept; the oldest go first.
 MAX_BLOCKS = 1000
@@ -50,7 +65,10 @@ _WORKING = "ulak is working on a reply; try again when it is done"
 
 @dataclasses.dataclass(frozen=True)
 class Block:
-    """Something to show: `prose` of the model, or a `notice`, `warning` or `error` of ulak."""
+    """Something to show: `prose` of the model, or a `notice`, `warning` or `error` of ulak.
+
+    `memory` is what a reply changed in memory, a line each below the first.
+    """
 
     seq: int
     kind: str
@@ -66,6 +84,9 @@ class Prompt:
     letters: tuple[str, ...]
     answer: str | None = None
     answered: bool = False
+    # What the buttons say, and the window, when it is not about a command.
+    titles: Mapping[str, str] = dataclasses.field(default_factory=dict)
+    title: str = ""
 
 
 class _IO:
@@ -98,7 +119,8 @@ class _IO:
 class AppSession:
     """The open folder with its chat.
 
-    `load` reads the configuration of a folder; it may ask whether a project
+    `load` reads the configuration of a folder, with the settings of its
+    project in memory when it has one; it may ask whether a project
     file is trusted. `needs_folder` is true until a folder was opened.
     """
 
@@ -108,7 +130,7 @@ class AppSession:
         config: Config,
         *,
         global_dir: Path | None = None,
-        load: Callable[[Path, Callable[[str], bool | None]], Config] | None = None,
+        load: Callable[[Path, Callable[[str], bool | None], Path | None], Config] | None = None,
         needs_folder: bool = False,
     ) -> None:
         self.root = root
@@ -119,6 +141,13 @@ class AppSession:
         self.machine: StepMachine | None = None
         self.io = _IO(self)
         self._load = load
+        # The folder's project in memory, and how it was found.
+        self.project: Settings | None = None
+        self.matched_by: projects.By = "none"
+        # How the last message ended, while no text is open.
+        self.ended: dict[str, str] | None = None
+        self._writes = 0
+        self._upkeep = 0
         # Held while something changes files or the machine.
         self.work = threading.Lock()
         # Guards everything below; notified at every change.
@@ -214,6 +243,14 @@ class AppSession:
                 "kind": "choice",
                 "text": prompt.text,
                 "letters": list(prompt.letters),
+                "titles": dict(prompt.titles),
+                "title": prompt.title,
+            },
+            "ended": self.ended if self.phase == "ready" else None,
+            "memory": {
+                "project": self._project_json(),
+                "writes": self._writes,
+                "upkeep": self._upkeep,
             },
         }
 
@@ -246,13 +283,21 @@ class AppSession:
 
     # Questions
 
-    def ask_app(self, text: str, letters: tuple[str, ...]) -> str | None:
+    def ask_app(
+        self,
+        text: str,
+        letters: tuple[str, ...],
+        titles: Mapping[str, str] | None = None,
+        title: str = "",
+    ) -> str | None:
         """Show a question and wait for its answer; None when the session closes."""
         with self.cond:
             if self.closed:
                 return None
             self._prompts += 1
-            prompt = self.prompt = Prompt(self._prompts, text, letters)
+            prompt = self.prompt = Prompt(
+                self._prompts, text, letters, titles=titles or {}, title=title
+            )
             self._changed()
             self.cond.wait_for(lambda: prompt.answered or self.closed)
             self.prompt = None
@@ -310,6 +355,7 @@ class AppSession:
                 self.add("error", self.printable(UlakError(f"internal error: {error!r}")))
                 self._reload()
             finally:
+                self._look()
                 with self.cond:
                     self.pending -= 1
                     self._changed()
@@ -325,7 +371,9 @@ class AppSession:
             self.add("error", self.printable(error))
 
     def _make(self, session: Session) -> StepMachine:
-        return make_machine(self.root, session, self.config, self.io)
+        return make_machine(
+            self.root, session, self.config, self.io, project=self._memory_project()
+        )
 
     # Opening a folder
 
@@ -333,23 +381,32 @@ class AppSession:
         self._open(str(payload.get("root", "")))
 
     def _do_session(self, payload: Mapping[str, Any]) -> None:
-        self._open(str(payload.get("root", "")))
-        session = Session.load(self.root, str(payload.get("id", "")))
+        wanted = str(payload.get("id", ""))
+        self._open(str(payload.get("root", "")), keep=wanted)
+        session = Session.load(self.root, wanted)
         if session.state.state in FINISHED_STATES:
             raise UlakError("that chat has ended")
         self.machine = self._make(session)
         self.mode = session.state.mode
         self.paused = True
+        self._writes = self._written(session.id)
 
-    def _open(self, folder: str) -> None:
+    def _open(self, folder: str, keep: str = "") -> None:
         root = Path(folder).expanduser().absolute().resolve()
         if not folder or not root.is_dir():
             raise UlakError(f"{folder or 'the folder'} is not a folder")
-        if refused_folder(root):
-            raise UlakError(f"{root} is not a project folder; choose the project's own folder")
+        refused = refused_folder(root)
+        if refused:
+            raise UlakError(refused)
+        found = self._find_project(root)
+        project = found.project
         if self._load is not None:
             approval = self.config.commands.approval
-            self.config = self._load(root, self.io.confirm)
+            enabled = self.config.memory.enabled
+            path = settings.settings_path(ulak_home(), project.slug) if project else None
+            self.config = self._load(root, self.io.confirm, path)
+            if not enabled:
+                self._memory_off()
             with self.cond:
                 self._set_approval(approval)
             for warning in self.config.warnings:
@@ -359,7 +416,304 @@ class AppSession:
             self.needs_folder = False
             self.machine = None
             self.paused = False
+            self.ended = None
+            self.project, self.matched_by = project, found.by
+            self._writes = 0
             self._changed()
+        self._arrived(root, keep)
+
+    # Memory
+
+    def _memory_off(self) -> None:
+        memory = dataclasses.replace(self.config.memory, enabled=False)
+        self.config = dataclasses.replace(self.config, memory=memory)
+
+    def _set_up_memory(self, root: Path | None) -> History | None:
+        """Make ulak's folder and the memory; None when that cannot be written."""
+        home = ulak_home()
+        try:
+            home.mkdir(parents=True, exist_ok=True)
+            with self._locked():
+                told = set_up()
+                if root is not None:
+                    migrate.move_sessions(root)
+                history = History(home)
+                if self.config.memory.enabled:
+                    told += history.set_up()
+        except (OSError, fileops.FileOpError) as error:
+            self.add("error", f"Memory is off: {home} cannot be written ({error}).")
+            self._memory_off()
+            return None
+        for text in told:
+            self.add("notice", text)
+        return history
+
+    @contextlib.contextmanager
+    def _locked(self) -> typing.Iterator[None]:
+        """The memory lock, for what happens outside a reply."""
+        lock = memory_lock()
+        if not lock.acquire(15):
+            raise UlakError("Memory is busy; try again.")
+        try:
+            yield
+        finally:
+            lock.release()
+
+    def _find_project(self, root: Path) -> projects.Found:
+        """The folder's project in memory; the user may be asked."""
+        home = ulak_home()
+        history = self._set_up_memory(root)
+        if history is None:
+            return projects.Found(None, "none")
+        if not self.config.memory.enabled:
+            # The settings of a project count all the same.
+            found = projects.find(home, root)
+        else:
+            found, told = projects.attach(
+                home, root, projects.Projects(home, history), self.ask_app, lock=self._locked
+            )
+            for text in told:
+                self.add("notice", text)
+        for text in found.warnings:
+            self.add("warning", text)
+        if found.project is None or not self.config.memory.enabled:
+            return found
+        project, told = migrate.import_settings(
+            home, root, found.project, self.io.confirm, self._locked
+        )
+        for text in told:
+            self.add("warning", text)
+        return dataclasses.replace(found, project=project)
+
+    def _arrived(self, root: Path, keep: str) -> None:
+        """What is done once the folder is open: old notes, old sessions, its dates."""
+        home = ulak_home()
+        try:
+            told: list[str] = []
+            with self._locked():
+                now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+                first = read_folder(root).get("first_opened", now)
+                update_folder(root, first_opened=first, last_opened=now)
+                if self.config.memory.enabled and self.project is not None:
+                    told = migrate.import_notes(self._store(), root)
+                    told += migrate.tell_old(home, root)
+            prune(root, keep)
+        except (OSError, UlakError) as error:
+            self.add("warning", self.printable(error))
+            return
+        for text in told:
+            self.add("notice", text)
+
+    def _memory_project(self) -> Project | None:
+        project = self.project
+        return Project(project.slug, project.name) if project is not None else None
+
+    def _project_json(self) -> dict[str, str] | None:
+        project = self.project
+        if project is None:
+            return None
+        return {"slug": project.slug, "name": project.name, "matched_by": self.matched_by}
+
+    def _store(self) -> MemoryStore:
+        """The memory as this chat sees it, for what the user does."""
+        redactor = Redactor(
+            enabled=self.config.redact.enabled, mode=self.config.redact.mode,
+            disabled=self.config.redact.disable, allow_paths=(), entropy=False, map_path=None,
+        )  # fmt: skip
+        session = self.machine.session.id if self.machine is not None else ""
+        return open_memory(
+            self.root, self.config, redactor, project=self._memory_project(), session=session
+        )
+
+    def _written(self, session: str) -> int:
+        """How many changes the chat made in memory."""
+        if not self.config.memory.enabled:
+            return 0
+        changes = self._store().history.changes()
+        return sum(len(c.to_json()["lines"]) for c in changes if c.session == session)  # type: ignore[arg-type]
+
+    def _look(self) -> None:
+        """What the state says about memory and the last message, after a command."""
+        machine = self.machine
+        ended = None
+        upkeep = 0
+        try:
+            if machine is not None and machine.state.state == "IDLE":
+                last = machine.tick() if not machine.state.message_pending else None
+                if isinstance(last, (Finished, Stopped)):
+                    how = last.by if isinstance(last, Finished) else "stopped"
+                    ended = {"turn": f"t{machine.state.turn}", "how": how}
+            if self.config.memory.enabled and not self.needs_folder:
+                upkeep = len(render.upkeep(self._store()))
+        except Exception as error:  # noqa: BLE001 - the worker must survive
+            self.add("warning", self.printable(UlakError(f"cannot look at memory: {error}")))
+        with self.cond:
+            self.ended, self._upkeep = ended, upkeep
+
+    def memory(self) -> dict[str, Any]:
+        """What the Memory page shows."""
+        home = ulak_home()
+        on = self.config.memory.enabled
+        data: dict[str, Any] = {
+            "enabled": on, "home": str(home), "git": "ok", "project": self._project_json(),
+            "files": 0, "chars": 0, "upkeep": [], "warnings": [], "missing_paths": [],
+            "chat_writes": [], "recent": [], "old_ulak": None, "projects": [],
+            "toml_changed": False,
+        }  # fmt: skip
+        data["projects"] = [
+            {"slug": p.slug, "name": p.name}
+            for p in projects.by_last_use(home)
+            if self.project is None or p.slug != self.project.slug
+        ]
+        if self.project is not None:
+            data["missing_paths"] = projects.missing_paths(self.project)
+        if not self.needs_folder:
+            data["old_ulak"] = migrate.old_state(home, self.root)
+            data["warnings"] = migrate.warnings(home, self.root, self.project)
+            data["toml_changed"] = messages.TOML_CHANGED in data["warnings"]
+        if not on or not (home / "memory").is_dir():
+            return data
+        store = self._store()
+        files = store.files()
+        held = render.holds(store)
+        changes = store.history.changes()
+        mine = store.session
+        data["git"] = store.history.state()
+        data["files"] = len(files)
+        data["chars"] = len(held.text)
+        data["upkeep"] = [item.removeprefix("- ") for item in render.upkeep(store, files)]
+        data["warnings"] += held.warnings
+        for file in files:
+            if file.doc.broken:
+                data["warnings"].append(messages.BROKEN_FILE.format(path=file.rel))
+            elif not paths.is_plain(file.rel):
+                data["warnings"].append(messages.ODD_NAME.format(path=file.rel))
+        if store.is_full():
+            data["warnings"].append(messages.FULL)
+        data["chat_writes"] = [c.to_json() for c in changes if mine and c.session == mine]
+        data["recent"] = [c.to_json() for c in changes[:20]]
+        return data
+
+    def memory_action(self, payload: Mapping[str, Any]) -> dict[str, Any]:
+        """What the user does on the Memory page."""
+        action = payload.get("action")
+        home = ulak_home()
+        if action == "open":
+            return {"path": str(self._memory_path(str(payload.get("what", "folder"))))}
+        if action == "tidy":
+            items = render.upkeep(self._store())
+            if not items:
+                raise UlakError("there is nothing to tidy")
+            return {"text": render.TIDY.format(items="\n".join(items))}
+        with self._quiet():
+            if action == "undo":
+                return {"note": self._undo(payload)}
+            if action == "settings":
+                self._switch_memory(payload.get("enabled"))
+            elif action == "clean_old":
+                migrate.clean(home, self.root)
+            elif action == "project":
+                self._change_project(payload)
+            else:
+                raise UlakError(f"unknown memory action {action!r}")
+            self._look()
+            with self.cond:
+                self._changed()
+        return {"ok": True}
+
+    def _memory_path(self, what: str) -> Path:
+        base = ulak_home() / "memory"
+        known = {"folder": base, "profile": base / paths.PROFILE, "rules": base / paths.RULES}
+        if self.project is not None:
+            known["project"] = base / "projects" / self.project.slug / paths.PROJECT_FILE
+        if what not in known:
+            raise UlakError(f"there is no memory file {what!r} here")
+        return known[what]
+
+    def _undo(self, payload: Mapping[str, Any]) -> str | None:
+        """Take a change back; what the open chat has to know, None when it was another's."""
+        store = self._store()
+        session, turn = str(payload.get("session", "")), str(payload.get("turn", ""))
+        machine = self.machine
+        with store.locked():
+            chat = store.history.chat_of(session, turn)
+            lines = store.history.undo(session, turn)
+            if machine is None or chat != machine.session.id:
+                if chat:
+                    render.keep_note(store, chat, lines)
+                return None
+        machine.state.memory_undone += lines
+        machine.session.save_state()
+        return undo_note(machine.state.memory_undone)
+
+    def _switch_memory(self, enabled: object) -> None:
+        if not isinstance(enabled, bool):
+            raise UlakError("enabled must be true or false")
+        origin = self.config.origins.get("memory.enabled", "default")
+        sizes.write_setting(self.config, self.global_dir, self.root, "memory.enabled", enabled)
+        if origin.startswith(("env", "cli")):
+            self.add("warning", f"memory.enabled is also set by {origin}, which wins")
+            return
+        memory = dataclasses.replace(self.config.memory, enabled=enabled)
+        self.config = dataclasses.replace(self.config, memory=memory)
+        if enabled:
+            self._set_up_memory(None)
+        self._reload()
+
+    def _change_project(self, payload: Mapping[str, Any]) -> None:
+        home = ulak_home()
+        what = payload.get("what")
+        if self.needs_folder:
+            raise UlakError("no folder is open")
+        work = projects.Projects(home, History(home))
+        project = self.project
+        if what in ("rename", "clean_paths", "forget", "import") and project is None:
+            raise UlakError("this folder has no project in memory")
+        name = str(payload.get("name", ""))
+        origin = projects.remotes(self.root).get("origin", "")
+        if what == "import" and project is not None:
+            # No question can be asked here: what needs one stays out and is named.
+            self.project, told = migrate.import_settings(
+                home, self.root, project, lambda _: False, self._locked, again=True
+            )
+            for text in told:
+                self.add("warning", text)
+            self._settings_again()
+            return
+        with self._locked():
+            if what == "create":
+                if project is not None:
+                    raise UlakError("this folder has a project already")
+                self.project = work.create(self.root, name=name, origin=origin)
+                self.matched_by = "new"
+            elif what == "link":
+                self.project = work.link(self.root, str(payload.get("slug", "")), origin=origin)
+                self.matched_by = "path"
+            elif what == "rename" and project is not None:
+                self.project = work.rename(project.slug, name)
+            elif what == "clean_paths" and project is not None:
+                work.clean_paths(project.slug)
+                self.project = settings.read(home, project.slug)
+            elif what == "forget":
+                work.forget_folder(self.root)
+                self.project, self.matched_by = None, "none"
+            else:
+                raise UlakError(f"unknown project action {what!r}")
+        self._settings_again()
+
+    def _settings_again(self) -> None:
+        """The configuration of the folder, after another project or name decides about it."""
+        if self._load is not None:
+            path = settings.settings_path(ulak_home(), self.project.slug) if self.project else None
+            # Nobody can be asked now; what needs a yes waits for the next time it is opened.
+            config = self._load(self.root, lambda _: None, path)
+            with self.cond:
+                approval = self.config.commands.approval
+                self.config = dataclasses.replace(config, memory=self.config.memory)
+                self._set_approval(approval)
+            for warning in config.warnings:
+                self.add("warning", warning)
+        self._reload()
 
     # The conversation
 
@@ -428,10 +782,14 @@ class AppSession:
         return self.machine
 
     def _tick(self, machine: StepMachine) -> None:
-        before = machine.state.state
+        before, applied = machine.state.state, machine.applied
         self._unsaid = (_turn(machine), _last_seq(machine)) if before == "AWAITING_REPLY" else None
         outcome = machine.tick()
         self.show_prose()
+        done = machine.applied
+        if done is not None and done is not applied:
+            self._writes += len(machine.memory.entries)
+            self.add("memory", done.memory)
         self._show(machine, outcome)
 
     def _show(self, machine: StepMachine, outcome: TickOutcome) -> None:

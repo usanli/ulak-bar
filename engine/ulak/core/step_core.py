@@ -29,6 +29,7 @@ from ulak.tools.context import ToolContext
 
 if TYPE_CHECKING:
     from ulak.core.config import ApprovalMode, Config
+    from ulak.core.memory.store import MemoryStore
     from ulak.core.relay import Relay
     from ulak.core.text import TextBuilder
     from ulak.core.textfile import Eol
@@ -65,6 +66,7 @@ class MachineCore:
     applied: Applied | None
     foreign_replies: dict[str, str]
     context: ToolContext
+    memory: MemoryStore
     approval: ApprovalMode
     _persisted: StateName
     _newline: Eol | None
@@ -103,7 +105,9 @@ class MachineCore:
             raise NotImplementedError
 
         # DecideMixin
-        def _end_message(self, name: Literal["DONE", "STOPPED"], text: str) -> TickOutcome:
+        def _end_message(
+            self, name: Literal["DONE", "STOPPED"], text: str, *, by: str = "done"
+        ) -> TickOutcome:
             raise NotImplementedError
 
     @property

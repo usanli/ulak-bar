@@ -13,6 +13,7 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDel
     private let state = PanelState()
     private let sizes = SizeSettings()
     private let changes = ChangesState()
+    private let memory = MemoryState()
     private var changesWindow: NSWindow?
     private let popover = NSPopover()
     private var approval: ApprovalPanel?
@@ -31,7 +32,7 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDel
         popover.behavior = .applicationDefined
         popover.animates = false
         popover.delegate = self
-        let content = NSHostingController(rootView: PanelView(state: state, sizes: sizes, changes: changes))
+        let content = NSHostingController(rootView: PanelView(state: state, sizes: sizes, changes: changes, memory: memory))
         content.sizingOptions = .preferredContentSize
         popover.contentViewController = content
         connect()
@@ -71,6 +72,7 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDel
         driver.stop()
         sizes.stopMeasuring()
         sizes.close()
+        memory.close()
     }
 
     private func connect() {
@@ -104,6 +106,7 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDel
         state.showChanges = { [weak self] in self?.showChanges() }
         state.installUpdate = { [weak self] in self?.installUpdate() }
         changes.driver = driver
+        memory.driver = driver
         state.stop = { [weak self] in self?.driver.stop() }
         state.quit = { NSApp.terminate(nil) }
         sizes.place = { [weak self] in self?.clipboard.place($0) }
@@ -153,6 +156,7 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDel
         if case .waiting = sizes.measuring { return }
         state.page = .main
         sizes.close()
+        memory.close()
     }
 
     // Updates
@@ -292,6 +296,12 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDel
         state.recent = recent
         state.kept = Set(sessions.keys)
         changes.working = light == .working || light == .approval
+        memory.working = changes.working
+        if state.memoryLines != flow.memoryLines {
+            state.memoryLines = flow.memoryLines
+            memory.refresh()
+        }
+        if state.openingNotes != flow.openingNotes { state.openingNotes = flow.openingNotes }
         guard light != shown else { return }
         shown = light
         if driver.folder == nil {
@@ -325,7 +335,8 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDel
 
     private func notifyDone() {
         let count = changes.files.count
-        notify(Light.done.title, (count == 0 ? "" : counted(count) + ". ") + Light.done.help)
+        let kept = state.memoryLines.first.map { words("Hafıza: ", "Memory: ") + $0 + " " } ?? ""
+        notify(Light.done.title, kept + (count == 0 ? "" : counted(count) + ". ") + Light.done.help)
     }
 
     private func draw(_ light: Light, bright: Bool) {
@@ -408,7 +419,7 @@ final class App: NSObject, NSApplicationDelegate, NSPopoverDelegate, NSWindowDel
         } ?? path
         Task {
             let environment = await Launch.environment()
-            guard let ulak = Launch.ulak(environment), let home = try? Launch.home() else {
+            guard let ulak = Launch.ulak(environment), let home = try? Launch.home(environment) else {
                 notify(words("Python bulunamadı", "Python was not found"), Launch.noPython)
                 return
             }

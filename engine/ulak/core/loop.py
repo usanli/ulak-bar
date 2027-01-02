@@ -19,6 +19,7 @@ the machine can be destroyed and rebuilt from disk between any two ticks:
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -26,12 +27,15 @@ from ulak.core.context.ignore import IgnoreRules
 from ulak.core.context.ledger import Ledger
 from ulak.core.context.repo_map import RepoMap
 from ulak.core.gitinfo import GitInfo
+from ulak.core.home import read_folder, state_dir, ulak_home
+from ulak.core.memory.paths import slug
+from ulak.core.memory.store import Limits, MemoryStore, Project
 from ulak.core.policy import CommandPolicy, ModePolicy, PathPolicy, Policies
 from ulak.core.protocol import Protocol
 from ulak.core.redact.redactor import Redactor
 from ulak.core.redact.rules import SECRET_FILE_PATTERNS
 from ulak.core.relay import Relay, limit
-from ulak.core.session import FINISHED_STATES, Session, StateName, ulak_dir
+from ulak.core.session import FINISHED_STATES, Session, StateName
 from ulak.core.step_apply import ApplyMixin
 from ulak.core.step_collect import CollectMixin
 from ulak.core.step_conversation import ConversationMixin
@@ -72,6 +76,7 @@ __all__ = [
     "UserIO",
     "WaitingForReply",
     "make_machine",
+    "open_memory",
 ]
 
 
@@ -104,6 +109,8 @@ class StepMachine(ConversationMixin, RequestMixin, CollectMixin, ApplyMixin, Dec
         self.redactor = redactor
         self.io = io
         self.context = context
+        self.memory = context.memory
+        self.memory.refusals = session.state.memory_refusals
         self.approval: ApprovalMode = approval
         self.applied: Applied | None = None
         self.foreign_replies: dict[str, str] = {}
@@ -131,12 +138,44 @@ class StepMachine(ConversationMixin, RequestMixin, CollectMixin, ApplyMixin, Dec
         return self._prepare()
 
 
-def make_machine(root: Path, session: Session, config: Config, io: UserIO) -> StepMachine:
+def open_memory(
+    root: Path,
+    config: Config,
+    redactor: Redactor,
+    *,
+    project: Project | None,
+    session: str = "",
+    notify: Callable[[str], None] = lambda _: None,
+) -> MemoryStore:
+    """The memory as a chat about the folder `root` sees it."""
+    found = config.memory
+    return MemoryStore(
+        ulak_home(),
+        redactor,
+        Limits(
+            found.enabled, found.line_chars, found.profile_chars, found.project_chars,
+            found.file_chars, limit(config, "max_reply_chars"),
+        ),
+        project=project,
+        heading=str(read_folder(root).get("inbox_heading") or f"folder-{slug(root.name)}"),
+        session=session,
+        notify=notify,
+    )  # fmt: skip
+
+
+def make_machine(
+    root: Path,
+    session: Session,
+    config: Config,
+    io: UserIO,
+    *,
+    project: Project | None = None,
+) -> StepMachine:
     """Build a StepMachine and everything it uses for `session` in `root`.
 
     The path policy, the ignore rules and the git helper use the never-send
     list plus `[redact] extra_secret_files`; the redactor keeps its map in
-    the session (loaded here); the command policy gets the commands the
+    the session (loaded here); `project` is the folder's project in memory; the command policy gets the commands the
     session allowed earlier (restored through the map by the machine).
     """
     root = Path(root)
@@ -171,7 +210,7 @@ def make_machine(root: Path, session: Session, config: Config, io: UserIO) -> St
         secret_patterns=secret_patterns,
     )
     repo_map = RepoMap(
-        root, rules, files, ulak_dir(root) / "cache" / "outlines.json", config.context.max_files
+        root, rules, files, state_dir(root) / "cache" / "outlines.json", config.context.max_files
     )
     git = (
         GitInfo(root, secret_patterns=secret_patterns)
@@ -179,6 +218,9 @@ def make_machine(root: Path, session: Session, config: Config, io: UserIO) -> St
         else None
     )
     registry = ToolRegistry.discover()
+    memory = open_memory(
+        root, config, redactor, project=project, session=session.id, notify=io.notify
+    )
     ledger = Ledger(session.state.ledger)
     max_chars = limit(config, "max_message_chars")
     texts = TextBuilder(
@@ -192,6 +234,7 @@ def make_machine(root: Path, session: Session, config: Config, io: UserIO) -> St
         reply_chars=limit(config, "max_reply_chars"),
         max_chars=max_chars,
         git=git,
+        memory=memory,
     )
     context = ToolContext(
         root=root,
@@ -205,6 +248,7 @@ def make_machine(root: Path, session: Session, config: Config, io: UserIO) -> St
         ledger=ledger,
         git=git,
         confirm=io.confirm,
+        memory=memory,
     )
     return StepMachine(
         session,

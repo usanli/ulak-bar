@@ -44,11 +44,13 @@ class Applied:
     turn_id: str
     results: tuple[ActionResult, ...]
     checks: tuple[ActionResult, ...]
+    memory: str = ""  # what the reply changed in memory, for the user
 
 
 @dataclass(frozen=True)
 class Finished:
     summary: str
+    by: str = "done"  # or `memory`: only memory commands, and all went well
 
 
 @dataclass(frozen=True)

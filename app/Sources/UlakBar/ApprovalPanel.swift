@@ -54,9 +54,12 @@ final class ApprovalPanel {
 
         let buttons = NSStackView()
         buttons.spacing = 8
-        let letters = prompt.kind == "text" ? ["n", "ok"] : prompt.letters
-        for letter in Self.ordered(letters) {
-            let button = NSButton(title: Self.title(letter), target: self, action: #selector(press(_:)))
+        if Self.stacked(prompt) {
+            buttons.orientation = .vertical
+            buttons.alignment = .trailing
+        }
+        for letter in prompt.kind == "text" ? ["n", "ok"] : Self.ordered(prompt) {
+            let button = NSButton(title: Self.title(letter, prompt), target: self, action: #selector(press(_:)))
             button.identifier = NSUserInterfaceItemIdentifier(letter)
             button.bezelStyle = .rounded
             buttons.addArrangedSubview(button)
@@ -85,7 +88,8 @@ final class ApprovalPanel {
         let panel = NSPanel(
             contentRect: .zero, styleMask: [.titled, .nonactivatingPanel, .utilityWindow],
             backing: .buffered, defer: false)
-        panel.title = words("ulak izin istiyor", "ulak asks")
+        let title = prompt.title ?? ""
+        panel.title = title.isEmpty ? words("ulak izin istiyor", "ulak asks") : title
         let content = NSView()
         stack.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(stack)
@@ -119,15 +123,26 @@ final class ApprovalPanel {
         answer(letter == "ok" ? field?.stringValue ?? "" : field == nil ? letter : "")
     }
 
-    static func ordered(_ letters: [String]) -> [String] {
-        letters.sorted { order($0) < order($1) }
+    /// Refusing first and allowing last; a question with words of its own keeps its order.
+    static func ordered(_ prompt: ServerState.Prompt) -> [String] {
+        prompt.titles?.isEmpty == false
+            ? prompt.letters : prompt.letters.sorted { order($0) < order($1) }
+    }
+
+    /// Whether the buttons are too wide to stand side by side.
+    static func stacked(_ prompt: ServerState.Prompt) -> Bool {
+        (prompt.titles ?? [:]).values.reduce(0) { $0 + $1.count + 4 } > 40
+    }
+
+    static func title(_ letter: String, _ prompt: ServerState.Prompt) -> String {
+        prompt.titles?[letter] ?? title(letter)
     }
 
     private static func order(_ letter: String) -> Int {
         ["n": 0, "a": 1, "y": 3, "ok": 3][letter] ?? 2
     }
 
-    static func title(_ letter: String) -> String {
+    private static func title(_ letter: String) -> String {
         switch letter {
         case "y": return words("İzin ver", "Allow")
         case "n": return words("Reddet", "Refuse")

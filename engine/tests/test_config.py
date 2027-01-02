@@ -182,6 +182,7 @@ class DefaultsTests(unittest.TestCase):
             "commands",
             "auto",
             "redact",
+            "memory",
         ):
             for field in dataclasses.fields(getattr(cfg, section)):
                 dotted.add(f"{section}.{field.name}")
@@ -626,10 +627,16 @@ class ChecksTests(unittest.TestCase):
 
 
 class GlobalDirTests(unittest.TestCase):
-    def test_global_dir_windows_uses_appdata(self) -> None:
-        appdata = "C:\\Users\\someone\\AppData\\Roaming"
-        path = global_config_dir({"APPDATA": appdata}, "win32")
-        self.assertEqual(path, Path(appdata) / "ulak")
+    def test_global_dir_windows_uses_local_appdata(self) -> None:
+        local = "C:\\Users\\someone\\AppData\\Local"
+        path = global_config_dir({"LOCALAPPDATA": local, "APPDATA": "C:\\x"}, "win32")
+        self.assertEqual(path, Path(local) / "ulak")
+
+    def test_ulak_home_wins_when_it_is_absolute(self) -> None:
+        env = {"ULAK_HOME": "/srv/ulak", "ULAK_CONFIG_DIR": "/srv/old"}
+        self.assertEqual(global_config_dir(env, "darwin"), Path("/srv/ulak"))
+        env["ULAK_HOME"] = "relative"
+        self.assertEqual(global_config_dir(env, "darwin"), Path("/srv/old"))
 
     def test_global_dir_env_override(self) -> None:
         for platform in ("win32", "linux", "darwin"):
@@ -656,11 +663,11 @@ class GlobalDirTests(unittest.TestCase):
             global_config_dir({"HOME": "/h"}, "darwin"), Path("/h") / ".config" / "ulak"
         )
 
-    def test_global_dir_windows_without_appdata_uses_userprofile(self) -> None:
+    def test_global_dir_windows_without_local_appdata_uses_userprofile(self) -> None:
         profile = "C:\\Users\\someone"
         self.assertEqual(
             global_config_dir({"USERPROFILE": profile}, "win32"),
-            Path(profile) / "AppData" / "Roaming" / "ulak",
+            Path(profile) / "AppData" / "Local" / "ulak",
         )
 
     def test_empty_override_ignored(self) -> None:
@@ -679,12 +686,13 @@ class GlobalOnlyTests(unittest.TestCase):
                     "commands.shell",
                     "commands.env",
                     "commands.approval",
+                    "memory.enabled",
                 }
             ),
         )
         # Global-only keys that the environment and the command line, the
         # user's own layers, may set as well.
-        self.assertEqual(USER_LAYER_KEYS, frozenset({"commands.approval"}))
+        self.assertEqual(USER_LAYER_KEYS, frozenset({"commands.approval", "memory.enabled"}))
         self.assertLessEqual(USER_LAYER_KEYS, GLOBAL_ONLY_KEYS)
 
     def _assert_rejected(self, text: str, dotted: str) -> None:

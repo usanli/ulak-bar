@@ -34,6 +34,7 @@ class ToolRegistry:
             done,
             edit,
             find,
+            mem,
             note,
             read,
             report,
@@ -44,7 +45,8 @@ class ToolRegistry:
         )
 
         modules = (
-            read, find, tree, run, edit, create, rewrite, delete, check, undo, note, report, done,
+            read, find, tree, run, edit, create, rewrite, delete, check, undo, note, mem,
+            report, done,
         )  # fmt: skip
         return cls([module.SPEC for module in modules])
 

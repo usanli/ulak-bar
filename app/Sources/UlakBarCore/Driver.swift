@@ -93,6 +93,34 @@ public final class Driver {
         return try await server?.review("commit", ["stamps": stamps, "message": message])
     }
 
+    // Memory
+
+    public func memory() async throws -> Memory? { try await server?.memory() }
+
+    /// Change the memory, its project or its settings.
+    @discardableResult
+    public func memory(_ action: String, _ values: [String: Any] = [:]) async throws -> MemoryAnswer? {
+        guard let server else { return nil }
+        let answer = try await server.memory(action, values)
+        return self.server === server ? answer : nil
+    }
+
+    /// Take a change of the memory back. The open chat hears of its own with the next paste.
+    public func undoMemory(_ change: Memory.Change) async throws {
+        // An undone change comes back when the undo is undone.
+        let values = change.undone
+            ? ["session": "", "turn": change.redo] : ["session": change.session, "turn": change.turn]
+        guard let note = try await memory("undo", values)?.note else { return }
+        perform(flow.tell(note, typing: true, about: .memory))
+        changed()
+    }
+
+    /// Have the chat tidy the memory.
+    public func tidyMemory() async throws {
+        guard let text = try await memory("tidy")?.text else { return }
+        tell(text)
+    }
+
     /// Put a text for the chat on the clipboard that is not ulak's own request.
     public func tell(_ note: String) {
         perform(flow.tell(note, typing: false))

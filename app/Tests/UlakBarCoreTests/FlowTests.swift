@@ -460,3 +460,72 @@ private func finished() -> Flow {
     #expect(pair.count == 2 && pair[0].changed == 13..<14 && pair[1].changed == 13..<14)
     #expect(DiffLine.parse("@@ -0,0 +1 @@\n+x").map(\.new) == [1])
 }
+
+private func ended(_ turn: String, _ how: String = "memory") -> ServerState {
+    ServerState(root: folder, phase: "ready", session: .init(id: "s1"), ended: .init(turn: turn, how: how))
+}
+
+private let keep = "@@ REPLY t1\n@@ MEM ADD core/rules.md Never push."
+
+@Test func aReplyThatOnlyKeepsSomethingNeedsNoPaste() {
+    var flow = started()
+    flow.pasted()
+    _ = flow.copied(keep)
+    let block = Block(seq: 1, kind: "memory", text: "memory: 1 change (core/rules.md)\ncore/rules.md: + Never push.")
+    #expect(flow.receive(ended("t1"), [block]) == [.command("message", ["text": Flow.messageBelow])])
+    #expect(flow.memoryLines == ["core/rules.md: + Never push."])
+    #expect(flow.receive(waiting("t2")).isEmpty)
+    #expect(flow.light == .done)
+    // The same reply once more changes nothing, and the next one is for the open text.
+    #expect(flow.copied(keep).isEmpty)
+    #expect(
+        flow.copied("@@ REPLY t1\n@@ MEM ADD core/rules.md Use tabs.")
+            == [.command("reply", ["text": "@@ REPLY t2\n@@ MEM ADD core/rules.md Use tabs."])])
+    #expect(flow.memoryLines.isEmpty)
+    _ = flow.receive(ended("t2"))
+    _ = flow.receive(waiting("t3"))
+    #expect(flow.light == .done)
+    #expect(
+        flow.copied("@@ REPLY t1\n@@ READ a.py")
+            == [.command("reply", ["text": "@@ REPLY t3\n@@ READ a.py"])])
+}
+
+@Test func anotherEndIsNoQuietOne() {
+    for state in [ended("t7"), ended("t1", "stopped")] {
+        var flow = started()
+        flow.pasted()
+        _ = flow.copied(keep)
+        _ = flow.receive(state)
+        #expect(flow.receive(waiting("t2")) == [.place("# ulak t2 1")])
+    }
+}
+
+@Test func whatWasTakenBackInMemoryAndInFilesIsToldTogether() {
+    var flow = started()
+    flow.pasted()
+    _ = flow.tell("undid a.py", typing: true)
+    #expect(flow.tell("memory: gone x", typing: true, about: .memory) == [.place("undid a.py\n\nmemory: gone x")])
+    #expect(flow.tell("memory: gone x, y", typing: true, about: .memory) == [.place("undid a.py\n\nmemory: gone x, y")])
+    #expect(flow.tell(nil, typing: true) == [.place("memory: gone x, y")])
+}
+
+@Test func whatIsSaidAtTheOpeningStays() {
+    var flow = Flow()
+    _ = flow.open(folder)
+    _ = flow.receive(idle(), [Block(seq: 1, kind: "notice", text: "Made the project demo")])
+    #expect(flow.openingNotes == ["Made the project demo"])
+}
+
+@Test func aQuestionOfItsOwnBringsItsWords() throws {
+    let json = #"{"root":"/p","needs_folder":true,"phase":"awaiting_approval","busy":true,"waiting":false,"session":null,"relay":null,"request":null,"ended":null,"memory":{"project":null,"writes":0,"upkeep":2},"prompt":{"id":1,"kind":"choice","text":"New?","letters":["o","h"],"titles":{"o":"New project","h":"No memory"},"title":"Project memory"}}"#
+    let state = try JSONDecoder().decode(ServerState.self, from: Data(json.utf8))
+    #expect(state.prompt?.titles?["h"] == "No memory" && state.prompt?.title == "Project memory")
+    #expect(state.memory?.upkeep == 2 && state.ended == nil)
+}
+
+@Test func theEnginesFolderIsFound() {
+    #expect(Launcher.home(["ULAK_HOME": "/a", "ULAK_CONFIG_DIR": "/b", "HOME": "/u"]).path == "/a")
+    #expect(Launcher.home(["ULAK_HOME": "a", "ULAK_CONFIG_DIR": "/b", "HOME": "/u"]).path == "/b")
+    #expect(Launcher.home(["XDG_CONFIG_HOME": "/x", "HOME": "/u"]).path == "/x/ulak")
+    #expect(Launcher.home(["XDG_CONFIG_HOME": "x", "HOME": "/u"]).path == "/u/.config/ulak")
+}

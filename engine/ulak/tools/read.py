@@ -38,7 +38,7 @@ from ulak.core.types import (
     ToolSpec,
 )
 from ulak.tools import take_token, text_int
-from ulak.tools.context import ToolContext, with_close_paths
+from ulak.tools.context import ToolContext, memory_hint, with_close_paths
 
 _RANGE = re.compile(r"([0-9]+)[ \t]*-[ \t]*([0-9]+)")
 # "Report 2024.docx" or "Report 2024.docx 1-20": the rest of a path that has spaces.
@@ -128,6 +128,7 @@ def handle(action: Action, ctx: ToolContext) -> ActionResult:
         if action.part:
             missing += "; put a path that has spaces in quotes"
         detail = with_close_paths(missing, rel, ctx.repository_files())
+        detail += memory_hint(rel, "READ", ctx.memory.enabled)
         return ctx.result(action, "refused", "missing", detail)
     except PolicyRefusal as refusal:
         return ctx.result(action, "refused", refusal.rule, str(refusal))

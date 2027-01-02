@@ -44,6 +44,7 @@ from ulak.core.edit.matcher import (
     reindent,
     trim_blank_lines,
 )
+from ulak.core.home import ignores_case
 from ulak.core.policy import Policies
 from ulak.core.textfile import Eol, TextFile, TextFileError, TextFileStore, split_lines
 from ulak.core.types import (
@@ -60,7 +61,6 @@ from ulak.core.types import (
 )
 from ulak.platform.paths import (
     case_insensitive_sibling,
-    filesystem_is_case_insensitive,
     long_path,
 )
 
@@ -273,8 +273,8 @@ class Applier:
       refusal; None lists the root with `IgnoreRules.walk` (built-in
       exclusions, `.gitignore`, `.ulakignore`), without protected and
       secret paths.
-    - `case_insensitive`: whether the file system ignores case; None probes
-      in `.ulak/` once (or takes the platform default when it is missing).
+    - `case_insensitive`: whether the file system ignores case; None asks
+      `home.ignores_case`, which writes nothing.
 
     The diffs are stored in the undo store's session as
     `turns/t<N>/diff-<k>.patch`, where N is the session's current turn.
@@ -859,11 +859,7 @@ class Applier:
 
     def _ignores_case(self) -> bool:
         if self._case_insensitive is None:
-            probe = self.root / ".ulak"
-            if probe.is_dir():
-                self._case_insensitive = filesystem_is_case_insensitive(probe)
-            else:
-                self._case_insensitive = sys.platform in ("win32", "darwin")
+            self._case_insensitive = ignores_case(self.root)
         return self._case_insensitive
 
     def file_key(self, absolute: Path) -> str:

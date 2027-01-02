@@ -186,7 +186,7 @@ class UndoStepTests(UndoTestCase):
         self.assertIsInstance(outcome, UndoOutcome)
         self.assertEqual((outcome.turn, outcome.path, outcome.status), ("t1", "a.py", "restored"))
         self.assertEqual(self.read("a.py"), ORIGINAL)
-        self.assertEqual(sorted(os.listdir(self.root)), [".ulak", "a.py"])
+        self.assertEqual(sorted(os.listdir(self.root)), ["a.py"])
 
     def test_undo_step_restores_every_file_of_the_step(self) -> None:
         self.put("a.py", ORIGINAL)

@@ -1,1 +1,1 @@
-(Commands: READ, FIND, TREE, RUN, EDIT with SEARCH and REPLACE, CREATE, REWRITE, DELETE, CHECK, UNDO, NOTE <one line>, REPORT, DONE, in one block at the end that starts with `@@ REPLY ${turn_id}`; bodies end with `@@ END`. Replies under ${reply_chars} characters.)
+(Commands: READ, FIND, TREE, RUN, EDIT with SEARCH and REPLACE, CREATE, REWRITE, DELETE, CHECK, UNDO, REPORT, DONE, and MEM FIND, MEM READ, MEM ADD, MEM CHANGE, MEM DROP for memory, in one block at the end that starts with `@@ REPLY ${turn_id}`; bodies end with `@@ END`. Replies under ${reply_chars} characters.)

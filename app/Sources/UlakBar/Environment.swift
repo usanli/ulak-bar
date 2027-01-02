@@ -15,11 +15,18 @@ enum Launch {
             path: environment["PATH"] ?? "")
     }
 
+    /// An engine without a folder, for the settings and the memory.
+    static func server() async throws -> Server {
+        let environment = await environment()
+        guard let ulak = ulak(environment) else { throw ServerError(noPython) }
+        let server = Server(command: ulak, environment: environment, home: try home(environment))
+        try await server.start()
+        return server
+    }
+
     /// A folder that is no project, so that ulak starts without opening one.
-    static func home() throws -> URL {
-        let folder = try FileManager.default.url(
-            for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
-        ).appendingPathComponent("UlakBar")
+    static func home(_ environment: [String: String]) throws -> URL {
+        let folder = Launcher.home(environment).appendingPathComponent("state/idle")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
     }

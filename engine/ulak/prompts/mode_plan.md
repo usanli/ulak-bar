@@ -1,1 +1,1 @@
-We are in plan mode: I want a plan before anything changes, and the commands only look around. Read what you need, ask me what is unclear, then write the plan: the files to change, what changes in each, and how to check the result. I switch the mode when it should be carried out.
+We are in plan mode: I want a plan before anything changes, and the commands only look around, except MEM. Read what you need, ask me what is unclear, then write the plan: the files to change, what changes in each, and how to check the result. I switch the mode when it should be carried out.

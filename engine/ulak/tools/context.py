@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from ulak.core.exec.runner import CommandRunner
+from ulak.core.memory.paths import FOLDERS, INBOX
 from ulak.core.session import TURNS_DIR
 from ulak.core.types import Action, ActionResult, PolicyRefusal, Status, UlakError
 
@@ -43,6 +44,7 @@ if TYPE_CHECKING:
     from ulak.core.context.ledger import Ledger
     from ulak.core.context.repo_map import RepoMap
     from ulak.core.gitinfo import GitInfo
+    from ulak.core.memory.store import MemoryStore
     from ulak.core.policy import Policies
     from ulak.core.redact.redactor import Redactor
     from ulak.core.session import Session
@@ -54,6 +56,7 @@ __all__ = [
     "WITHHELD",
     "ToolContext",
     "make_runner",
+    "memory_hint",
     "with_close_paths",
 ]
 
@@ -83,6 +86,7 @@ class ToolContext:
     ledger: Ledger
     git: GitInfo | None
     confirm: Callable[[str], bool | None]  # None = non-interactive (cannot ask)
+    memory: MemoryStore
     # Runs the project's checks, or its tests where it has none; set for CHECK.
     checks: Callable[[], Sequence[ActionResult]] = tuple
 
@@ -205,3 +209,12 @@ def with_close_paths(message: str, wanted: str, paths: Sequence[str]) -> str:
     if not close:
         return f"{message}; no similar path exists"
     return f"{message}; closest existing paths: {', '.join(close)}"
+
+
+def memory_hint(path: str, verb: str, enabled: bool) -> str:
+    """What to add when a file command names a path of memory that is not in the project."""
+    if not enabled or path.replace("\\", "/").split("/")[0] not in (
+        *FOLDERS, "project", INBOX
+    ):  # fmt: skip
+        return ""
+    return f"; for memory, use @@ MEM {verb} {path}"

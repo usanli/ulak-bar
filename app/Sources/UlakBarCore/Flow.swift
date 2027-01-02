@@ -85,6 +85,14 @@ public struct Flow {
     private var unseen = false
     /// The turn the chat still answers to after `done`, and the commands it sent last.
     private var last: (turn: String, commands: [Substring])?
+    /// The open turn that got the reply, and what becomes `last` when that only kept something
+    /// in memory: then the chat goes on without a paste, as after `done`.
+    private var given: (to: String, turn: String, commands: [Substring])?
+
+    /// What the last reply changed in memory, a line each.
+    public private(set) var memoryLines: [String] = []
+    /// What ulak said while the folder was opened, such as a project it made for it.
+    public private(set) var openingNotes: [String] = []
 
     /// The commands ulak got last.
     private var sent: [Substring] = []
@@ -93,7 +101,9 @@ public struct Flow {
 
     /// A text of the app itself for the chat, below the open request or alone.
     private struct Extra {
-        var text: String
+        /// What the user took back in files and in memory, and what the app asks for.
+        var parts: [(topic: Topic, text: String)]
+        var text: String { parts.map(\.text).joined(separator: "\n\n") }
         var typing: Bool
         var alone: Bool
         /// The light to go back to when it is taken back.
@@ -101,6 +111,8 @@ public struct Flow {
         var pasted = false
     }
     private var extra: Extra?
+    /// What a text of the app is about: a new one takes the place of the one before it.
+    public enum Topic: Sendable { case files, memory, wish }
     /// Said when an undo the chat has heard of was undone.
     static let broughtBack =
         "I brought back the changes I had undone: the files are again as you left them."
@@ -143,6 +155,13 @@ public struct Flow {
             ?? blocks.last(where: { $0.kind == "prose" }) ?? problem
         {
             detail = shown.text
+        }
+        if let kept = blocks.last(where: { $0.kind == "memory" }) {
+            // The first line counts them.
+            memoryLines = kept.text.split(separator: "\n").dropFirst().map(String.init)
+        }
+        if !opened {
+            openingNotes += blocks.filter { ["notice", "warning"].contains($0.kind) }.map(\.text)
         }
         if new.prompt != nil {
             light = .approval
@@ -238,7 +257,10 @@ public struct Flow {
             return say()
         case "ready":
             // The task is over for ulak, but not the chat: the next text is ready at once.
-            if finishing, placed != nil {
+            let kept = new.ended?.how == "memory" && given != nil && new.ended?.turn == given?.to
+            if finishing || kept, placed != nil {
+                if let given { last = (given.turn, given.commands) }
+                given = nil
                 let next = say()
                 unseen = true
                 return next
@@ -283,6 +305,8 @@ public struct Flow {
         }
         finishing = ReplyText.isDone(text)
         last = finishing ? (turn, commands) : nil
+        given = (relay.turnId, turn, commands)
+        memoryLines = []
         sent = commands
         extra = nil
         replied = true
@@ -320,28 +344,32 @@ public struct Flow {
 
     /// Tell the chat something ulak's requests do not say: below the open text when that is
     /// still to be pasted, else as a text of its own. Nil takes back what was not pasted yet.
-    public mutating func tell(_ text: String?, typing: Bool) -> [Effect] {
+    public mutating func tell(_ text: String?, typing: Bool, about: Topic? = nil) -> [Effect] {
         guard opened, let state, state.prompt == nil else { return [] }
         guard state.waiting, !replied, !asked, let request = state.request else {
             return text.map { [.place($0)] } ?? []
         }
+        let topic = about ?? (typing ? .files : .wish)
         var text = text
+        var parts: [(topic: Topic, text: String)] = []
         if let old = extra {
             extra = nil
             if old.pasted {
                 text = text ?? Flow.broughtBack
-            } else if old.alone {
-                light = old.before
+            } else {
+                if old.alone { light = old.before }
+                // What the app asks of the chat does not push out what it has to know.
+                parts = old.parts.filter { topic == .wish || $0.topic != topic && $0.topic != .wish }
             }
-            // What the app asks of the chat does not push out what it has to know.
-            if !typing, !old.pasted, let new = text { text = old.text + "\n\n" + new }
         }
+        if let text { parts.append((topic, text)) }
         let open = light == .paste || light == .pasteAndType
-        guard let text else { return open ? [.place(request)] : [] }
-        extra = Extra(text: text, typing: typing, alone: !open, before: light)
+        if parts.isEmpty { return open ? [.place(request)] : [] }
+        let extra = Extra(parts: parts, typing: typing, alone: !open, before: light)
+        self.extra = extra
         if open { return [.place(self.open(request, state.relay))] }
         light = typing ? .pasteAndType : .paste
-        return [.place(text)]
+        return [.place(extra.text)]
     }
 
     /// The open request, and below its last part what the chat has to hear besides.

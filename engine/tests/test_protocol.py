@@ -1276,7 +1276,7 @@ class NextStepTests(unittest.TestCase):
                 ("@@ PATCH a.py",),
                 "unknown_verb",
                 "the commands are READ, FIND, TREE, RUN, "
-                "EDIT, CREATE, REWRITE, DELETE, CHECK, UNDO, NOTE, REPORT, DONE",
+                "EDIT, CREATE, REWRITE, DELETE, CHECK, UNDO, MEM, REPORT, DONE",
             ),
             (
                 "truncated block",
@@ -1547,7 +1547,7 @@ class RegexTests(unittest.TestCase):
                 self.assertIsNone(FENCE.match(line))
 
 
-# The fifteen fixtures of mangled replies, and real replies of a chat.
+# The sixteen fixtures of mangled replies, and real replies of a chat.
 PLANNED_FIXTURES = (
     "fences_stripped",
     "leading_whitespace_lost",
@@ -1561,6 +1561,7 @@ PLANNED_FIXTURES = (
     "unified_diff_instead",
     "line_numbers_prepended",
     "html_escaped",
+    "html_escaped_memory",
     "missing_end_then_next_block",
     "search_replace_swapped",
     "reply_id_wrong_turn",
@@ -1596,7 +1597,7 @@ class MangledFixtureTests(unittest.TestCase):
         # The expected files hold no reply id; check the echoed ids here.
         fixtures = {fixture.name: fixture for fixture in load_mangled_fixtures()}
         self.assertEqual(sorted(fixtures), sorted(PLANNED_FIXTURES + REAL_WINDOWS_FIXTURES))
-        self.assertEqual(len(fixtures), 15 + 4)
+        self.assertEqual(len(fixtures), 16 + 4)
 
         def reply_to(name: str) -> str | None:
             return parse(fixtures[name].text).reply_to

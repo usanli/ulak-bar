@@ -39,6 +39,8 @@ from ulak.core.context.ignore import IgnoreRules
 from ulak.core.context.ledger import Ledger
 from ulak.core.context.repo_map import RepoMap
 from ulak.core.exec.runner import CommandOutput, CommandRunner
+from ulak.core.home import state_dir
+from ulak.core.loop import open_memory
 from ulak.core.policy import CommandPolicy, ModePolicy, PathPolicy, Policies
 from ulak.core.redact.redactor import Redactor
 from ulak.core.redact.rules import SECRET_FILE_PATTERNS
@@ -121,7 +123,7 @@ def build_context(
         root,
         rules,
         files,
-        root / ".ulak" / "cache" / "outlines.json",
+        state_dir(root) / "cache" / "outlines.json",
         config.context.max_files,
     )
     redactor = Redactor(
@@ -159,6 +161,7 @@ def build_context(
         ledger=Ledger(),
         git=None,
         confirm=confirm,
+        memory=open_memory(root, config, redactor, project=None),
     ).for_turn(TURN)
     if wrap_runner is not None:
         ctx = dataclasses.replace(ctx, runner=wrap_runner(ctx.runner))
@@ -1581,7 +1584,7 @@ class BodyVerbTests(WriterTestCase):
                 self.assertEqual(result_text(result), "ok")
                 self.assertEqual(result.changes, ())
         self.assertEqual(self.prompts, [])
-        self.assertEqual(list(self.root.iterdir()), [self.root / ".ulak"])
+        self.assertEqual(list(self.root.iterdir()), [])
 
     def test_wrong_action_type_raises(self) -> None:
         for verb in ("DONE", "READ", "FIND", "TREE", "RUN"):

@@ -8,6 +8,8 @@
   `{"what": ..., "value": ...}` saves one;
 - `POST /api/measure` `{"what": ...}` the text of a size check, with
   `"reply"` what the chat's answer to it says;
+- `GET  /api/memory` the Memory page, `POST /api/memory` what the user does
+  there: undo, open, project, tidy, clean_old, settings;
 - `GET  /api/review` what the chat changed, `POST /api/review` undoes,
   brings back, commits or reads one diff.
 
@@ -140,6 +142,8 @@ class _Handler(BaseHTTPRequestHandler):
             return session.settings()
         if path == "/api/review":
             return session.review()
+        if path == "/api/memory":
+            return session.memory()
         raise _Refused(404, "not found")
 
     def _post(self, path: str) -> Any:
@@ -166,6 +170,8 @@ class _Handler(BaseHTTPRequestHandler):
             return {"measured": measured, "suggested": sizes.suggestion(measured)}
         elif path == "/api/review":
             return session.review_action(body)
+        elif path == "/api/memory":
+            return session.memory_action(body)
         else:
             raise _Refused(404, "not found")
         return {"ok": True}

@@ -6,15 +6,16 @@ struct PanelView: View {
     @ObservedObject var state: PanelState
     @ObservedObject var sizes: SizeSettings
     @ObservedObject var changes: ChangesState
+    @ObservedObject var memory: MemoryState
 
     static let width: CGFloat = 374
 
     var body: some View {
         Group {
-            if state.page == .settings {
-                SettingsPage(state: state, sizes: sizes)
-            } else {
-                main
+            switch state.page {
+            case .settings: SettingsPage(state: state, sizes: sizes)
+            case .memory: MemoryPage(state: state, memory: memory)
+            case .main: main
             }
         }
         .padding(16)
@@ -37,6 +38,7 @@ struct PanelView: View {
             card
             if state.folder != nil {
                 if !changes.files.isEmpty { changed }
+                if !remembered.isEmpty { kept }
                 chat
             }
             modes
@@ -91,9 +93,9 @@ struct PanelView: View {
 
     private var card: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(state.light.title).font(.system(size: 17, weight: .bold))
+            Text(question ?? state.light.title).font(.system(size: 17, weight: .bold))
                 .fixedSize(horizontal: false, vertical: true)
-            if !state.light.help.isEmpty {
+            if question == nil, !state.light.help.isEmpty {
                 Text(state.light.help).font(.system(size: 12)).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -128,6 +130,12 @@ struct PanelView: View {
         .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
     }
 
+    /// The title of a question that is not about a command.
+    private var question: String? {
+        guard let title = state.prompt?.title, !title.isEmpty else { return nil }
+        return title
+    }
+
     private var tint: Color { state.light.colour.map { Color(nsColor: $0) } ?? .secondary }
 
     private var changed: some View {
@@ -150,6 +158,41 @@ struct PanelView: View {
             words(
                 "Ne değiştiğine bak, geri al ya da commit et.",
                 "See what changed, undo it or commit it."))
+    }
+
+    /// What the last reply changed in memory; before the first one, what the opening brought.
+    private var remembered: [String] {
+        state.memoryLines.isEmpty ? state.openingNotes : state.memoryLines
+    }
+
+    private var kept: some View {
+        Button(action: showMemory) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Image(systemName: "brain").foregroundStyle(.secondary)
+                    Text(words("Hafıza", "Memory")).fontWeight(.medium)
+                    Spacer()
+                    Text(words("Gör", "Look")).foregroundStyle(.secondary)
+                    Image(systemName: "chevron.right").font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                }
+                .font(.system(size: 13))
+                MemoryLines(Array(remembered.prefix(3)))
+                if remembered.count > 3 {
+                    Text("+\(remembered.count - 3)").font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+            }
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Color.secondary.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(words("Ne hatırladığına bak ya da geri al.", "See what it remembers, or undo it."))
+    }
+
+    private func showMemory() {
+        state.page = .memory
+        memory.load()
     }
 
     private var chat: some View {
@@ -223,6 +266,7 @@ struct PanelView: View {
                     "plus.forwardslash.minus", words("Değişiklikler", "Changes"),
                     action: state.showChanges)
             }
+            IconButton("brain", words("Hafıza", "Memory"), action: showMemory)
             IconButton("gearshape", words("Ayarlar", "Settings")) {
                 state.page = .settings
                 sizes.load()
@@ -470,9 +514,11 @@ private struct Question: View {
                     .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
             }
             .frame(height: min(180, CGFloat(20 + rows * 15)))
-            HStack {
-                ForEach(ApprovalPanel.ordered(prompt.letters), id: \.self) { letter in
-                    Button(ApprovalPanel.title(letter)) { answer(letter) }
+            let layout = ApprovalPanel.stacked(prompt)
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6)) : AnyLayout(HStackLayout())
+            layout {
+                ForEach(ApprovalPanel.ordered(prompt), id: \.self) { letter in
+                    Button(ApprovalPanel.title(letter, prompt)) { answer(letter) }
                 }
             }
             if let stopAsking {
@@ -482,7 +528,7 @@ private struct Question: View {
     }
 }
 
-private struct Heading: View {
+struct Heading: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
@@ -511,7 +557,7 @@ private struct Row: View {
     }
 }
 
-private struct IconButton: View {
+struct IconButton: View {
     let icon: String
     let title: String
     let action: () -> Void

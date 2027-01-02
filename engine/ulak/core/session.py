@@ -1,6 +1,7 @@
 """Session store: state, event log, turn files and snapshots.
 
-A session is the directory `.ulak/sessions/<id>/` under the project root:
+A session is the directory `sessions/<id>/` in what ulak keeps about the
+project folder (`home.state_dir`), never in that folder itself:
 
     state.json           SessionState, written atomically
     events.jsonl         one JSON object per line, append-only
@@ -22,6 +23,7 @@ import os
 import re
 import secrets
 import shutil
+import time
 import types
 import typing
 from collections.abc import Callable, Iterator, Mapping
@@ -30,6 +32,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal, TypeAlias
 
+from ulak.core.home import state_dir
 from ulak.core.types import (
     Action,
     ActionBase,
@@ -47,6 +50,7 @@ StateName: TypeAlias = Literal[
 
 FINISHED_STATES: frozenset[str] = frozenset({"DONE", "STOPPED"})
 
+# Where versions before the memory kept sessions, in the project folder.
 ULAK_DIR = ".ulak"
 SESSIONS_DIR = "sessions"
 STATE_FILE = "state.json"
@@ -54,6 +58,8 @@ EVENTS_FILE = "events.jsonl"
 TURNS_DIR = "turns"
 OBJECTS_DIR = "objects"
 REDACTION_MAP_FILE = "redaction-map.json"
+MAX_SESSIONS = 50
+MAX_SESSION_DAYS = 90
 
 _ID_TIME_FORMAT = "%Y%m%dT%H%M%SZ"
 _TS_FORMAT = "%Y-%m-%dT%H:%M:%SZ"
@@ -154,6 +160,14 @@ class SessionState:
     # replies in a row that refused each. A state.json
     # without the key loads as [].
     refused_blocks: list[RefusedBlock] = field(default_factory=list)
+    # Parts of the texts about memory and the commands that wait for a later text.
+    memory_repeat_pending: bool = False
+    rules_repeat_pending: bool = False
+    # How often a memory command was refused in this chat, by command, file and reason.
+    memory_refusals: dict[str, int] = field(default_factory=dict)
+    # What the user took back of memory since the last reply, as the model is told.
+    memory_undone: list[str] = field(default_factory=list)
+
     def to_json(self) -> dict[str, Any]:
         """A JSON-ready dict; actions carry a "type" tag with their class name."""
         result = _to_jsonable(self)
@@ -251,11 +265,9 @@ class Session:
     ) -> Session:
         """Create the session directory, write state.json and log `session_created`.
 
-        Also creates `.ulak/.gitignore` with `*` when it is missing. A naive
-        `now` is taken as UTC.
+        A naive `now` is taken as UTC.
         """
         created = _as_utc(now) if now is not None else _utc_now()
-        ensure_ulak_dir(root)
         base = sessions_dir(root)
         base.mkdir(parents=True, exist_ok=True)
         session_id = _claim_id(base, created)
@@ -504,17 +516,33 @@ def ulak_dir(root: Path) -> Path:
 
 
 def sessions_dir(root: Path) -> Path:
-    return root / ULAK_DIR / SESSIONS_DIR
+    return state_dir(root) / SESSIONS_DIR
 
 
-def ensure_ulak_dir(root: Path) -> Path:
-    """Create `.ulak/` and its `.gitignore` (content `*`) when missing."""
-    path = ulak_dir(root)
-    path.mkdir(parents=True, exist_ok=True)
-    gitignore = path / ".gitignore"
-    if not gitignore.exists():
-        fileops.atomic_write_bytes(gitignore, b"*\n")
-    return path
+def is_session_id(name: str) -> bool:
+    return _ID_RE.fullmatch(name) is not None
+
+
+def prune(root: Path, keep: str = "", *, now: float | None = None) -> list[str]:
+    """Delete the sessions nobody used for long, as they hold copies of files.
+
+    The last `MAX_SESSIONS` used within `MAX_SESSION_DAYS` stay, and `keep`.
+    """
+    used: list[tuple[float, str]] = []
+    try:
+        for entry in sessions_dir(root).iterdir():
+            if _ID_RE.fullmatch(entry.name) and entry.is_dir() and entry.name != keep:
+                state = entry / STATE_FILE
+                used.append(((state if state.exists() else entry).stat().st_mtime, entry.name))
+    except OSError:
+        return []
+    used.sort(reverse=True)
+    oldest = (time.time() if now is None else now) - MAX_SESSION_DAYS * 86_400
+    room = MAX_SESSIONS - (1 if keep else 0)
+    gone = [name for n, (at, name) in enumerate(used) if n >= room or at < oldest]
+    for name in gone:
+        shutil.rmtree(sessions_dir(root) / name, ignore_errors=True)
+    return gone
 
 
 # Ids and time
@@ -540,7 +568,8 @@ def _claim_id(base: Path, created: datetime) -> str:
 
     The 4 hex suffix is random but larger than every suffix already used
     with the same timestamp, so sorting ids sorts sessions by creation
-    even within one second.
+    even within one second. No other folder's session has the id either:
+    the history of the memory, which folders share, goes by it.
     """
     stamp = created.strftime(_ID_TIME_FORMAT)
     prefix = f"{stamp}-"
@@ -555,6 +584,8 @@ def _claim_id(base: Path, created: datetime) -> str:
             break
         high = min(low + _ID_SPREAD, _ID_SUFFIX_LIMIT)
         session_id = f"{prefix}{low + secrets.randbelow(high - low):04x}"
+        if any(base.parent.parent.glob(f"*/{SESSIONS_DIR}/{session_id}")):
+            continue
         try:
             (base / session_id).mkdir()
         except FileExistsError:
@@ -853,7 +884,7 @@ __all__ = [
     "SessionState",
     "SessionSummary",
     "StateName",
-    "ensure_ulak_dir",
+    "prune",
     "sessions_dir",
     "ulak_dir",
 ]

@@ -121,6 +121,9 @@ class ConversationMixin(MachineCore):
         self.relay.reset()
         state.chat_turns = 0
         state.refused_blocks = []
+        state.memory_repeat_pending = state.rules_repeat_pending = False
+        state.memory_refusals.clear()
+        state.memory_undone.clear()
         if state.state == "AWAITING_REPLY":
             self._reopen()
 

@@ -9,8 +9,8 @@ check that the user carries to the chat once measures them:
 - reply: a request for numbered lines; ulak counts how many came back whole.
 
 The suggestion is 90 percent of what was measured. `save` stores a value in
-the file that sets it now: the project file when that sets it, otherwise the
-user's own. Both checks are always built the same way, so nothing has to be
+the file that sets it now: the project's settings in memory when they set it,
+otherwise the user's own. Both checks are always built the same way, so nothing has to be
 remembered between a check and its answer.
 """
 
@@ -24,6 +24,7 @@ from pathlib import Path
 from ulak.core.relay import limit
 from ulak.core import config as config_module
 from ulak.core.config import Config
+from ulak.core.memory import settings
 from ulak.core.types import UlakError
 from ulak.platform import fileops
 
@@ -217,7 +218,9 @@ def save(
     path = write_setting(config, global_dir, root, dotted, value)
     if before.startswith(("env", "cli")):
         return config, f"{dotted} is also set by {before}, which wins over {path}"
-    origins = {**config.origins, dotted: origin_for(path, root)}
+    if before == config_module.PROJECT_ORIGIN:
+        return config, "Saved in the global settings; ulak.toml still wins in this folder."
+    origins = {**config.origins, dotted: origin_for(path)}
     if what == "output":
         commands = dataclasses.replace(config.commands, output_max_chars=value)
         return dataclasses.replace(config, commands=commands, origins=origins), None
@@ -231,17 +234,21 @@ def save(
 
 
 def write_setting(
-    config: Config, global_dir: Path | None, root: Path | None, dotted: str, value: int
+    config: Config, global_dir: Path | None, root: Path | None, dotted: str, value: int | str | bool
 ) -> Path:
     """Store `dotted = value` in the file that sets it now; the path written.
 
-    The project file when its value is the one in force (so the change
-    takes effect), otherwise the global file. Other lines and comments
-    stay; the file must still parse afterwards.
+    The settings of the project in memory when they hold the value in force (so
+    the change takes effect), otherwise the global file; never a file in the
+    project folder. Other lines and comments stay; the file must still parse
+    afterwards.
     """
     origin = config.origins.get(dotted, "default")
-    if origin.startswith("project") and root is not None:
-        path = root / config_module.PROJECT_FILE
+    slug = ""
+    if origin.startswith(config_module.SETTINGS_ORIGIN) and global_dir is not None:
+        name = origin.removeprefix(config_module.SETTINGS_ORIGIN)
+        slug = name.removesuffix(".toml")
+        path = global_dir / "project-settings" / name
     elif global_dir is not None:
         path = global_dir / config_module.GLOBAL_FILE
     else:
@@ -259,28 +266,31 @@ def write_setting(
     except tomllib.TOMLDecodeError as error:
         raise UlakError(f"{path} would not parse after the change ({error}); edit it by hand")
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        fileops.atomic_write_bytes(path, new.encode("utf-8"))
+        if slug and global_dir is not None:
+            settings.write_text(global_dir, slug, new)
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            fileops.atomic_write_bytes(path, new.encode("utf-8"))
     except OSError as error:
         raise UlakError(f"cannot write {path}: {error.strerror or error}") from None
     return path
 
 
-def origin_for(path: Path, root: Path | None) -> str:
-    if root is not None and path == root / config_module.PROJECT_FILE:
-        return f"project:{config_module.PROJECT_FILE}"
+def origin_for(path: Path) -> str:
+    if path.parent.name == "project-settings":
+        return f"{config_module.SETTINGS_ORIGIN}{path.name}"
     return f"global:{path}"
 
 
 _HEADER = re.compile(r"\s*\[\s*([A-Za-z0-9_.\-\" ]+?)\s*\]\s*(#.*)?")
 
 
-def _set_line(text: str, table: str, key: str, value: int) -> str:
+def _set_line(text: str, table: str, key: str, value: int | str | bool) -> str:
     """`text` with `key = value` in `[table]`: replaced, added to the table, or a new table."""
     lines = text.split("\n") if text else []
     newline = "\r\n" if "\r\n" in text else "\n"
     lines = [line.rstrip("\r") for line in lines]
-    entry = f"{key} = {value}"
+    entry = f"{key} = {config_module.format_toml_value(value)}"
     start = None
     for index, line in enumerate(lines):
         header = _HEADER.fullmatch(line)

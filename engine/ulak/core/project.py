@@ -10,6 +10,7 @@ from collections.abc import Mapping
 from pathlib import Path
 
 from ulak.core.config import PROJECT_FILE
+from ulak.core.home import holds_home
 
 # Marker files in the project folder, and the command that runs its tests.
 _TESTS: tuple[tuple[tuple[str, ...], str], ...] = (
@@ -98,8 +99,23 @@ def _head(path: Path) -> bytes:
         return b""
 
 
-def refused_folder(folder: Path) -> bool:
-    """The home folder or a drive root, unless it is a project itself."""
+def refused_folder(folder: Path) -> str:
+    """Why `folder` cannot be opened; "" when it can.
+
+    ulak's own folder and whatever holds it: an EDIT there would go around
+    the checks of the memory and of the settings. And the home folder or a
+    drive root, unless it is a project itself.
+    """
+    if holds_home(folder):
+        return (
+            "This folder holds ulak's own folder; change memory from the Memory page or by hand."
+        )
+    if _is_top(folder):
+        return f"{folder} is not a project folder; choose the project's own folder"
+    return ""
+
+
+def _is_top(folder: Path) -> bool:
     try:
         if (folder / ".git").exists() or (folder / PROJECT_FILE).is_file():
             return False

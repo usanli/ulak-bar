@@ -131,7 +131,8 @@ Bunları siz yazmazsınız; ne istediğinizi Copilot'a kendi cümlelerinizle sö
 | `RUN` | Komut çalıştırır. Klasör git altındaysa Copilot, komutun hangi proje dosyalarını değiştirdiğini de görür. Aynı cevapta ondan önceki bir düzenleme tutmadıysa çalışmaz. | "Paketleri kur." |
 | `CHECK` | Projenin testlerini veya kontrollerini çalıştırır. Geçerse Copilot'a kaç testin geçtiğini söyleyen tek satır, geçmezse yalnızca hatalar ve gösterdikleri kod gider. | "Testlerin geçtiğinden emin ol." |
 | `UNDO` | Copilot'un son değişikliğini veya tek bir dosyadaki son değişikliği geri alır. | "Bu daha kötü oldu, geri al." |
-| `NOTE` | Bu projedeki her yeni sohbetin başında yer alacak bir satır kaydeder veya siler. | "Aklında tut: `legacy` klasörüne dokunma." |
+| `MEM` | [Hafızasında](#hafıza) arar, okur ve onu değiştirir: satır ekler, düzeltir veya siler. | "Bunu hatırla: `legacy` klasörüne dokunma." |
+| `NOTE` | Kısa yolu: bu projenin hafızasına bir satır yazar veya siler. | "Yarına ne kaldığını not al." |
 | `REPORT` | Neler denendiğini toplar: duran değişiklikler, reddedilenler ve nedenleri, son hatalar ve en son geçen testler. | "Aynı yerde dönüyorsun, rapor al." |
 | `DONE` | İşin bittiğini bildirir. | |
 
@@ -150,11 +151,29 @@ Belgeyi proje klasörüne koyun ve sohbette adını söyleyin: "analiz.docx'i ok
 - **Bunun için Mac'inizden dışarı hiçbir şey çıkmaz.** Belgeyi, uygulamanın ağa bağlanamayan ve dosya yazamayan bir parçası okur. Copilot'un istediği bölüm, her dosyada olduğu gibi gizli bilgiler maskelenerek yapıştırdığınız metne eklenir.
 - **Belgeler yalnızca okunur.** Copilot onları değiştirmez. Taranmış sayfalar, resimler ve parola isteyen dosyalar okunamaz.
 
-### Kalıcı notlar
+### Hafıza
 
-Her sohbette geçerli olmasını istediğiniz şeyi Copilot'a söyleyin: "Aklında tut, ekranlarımız `OrderForm` dosyasındaki kalıba uyar." Copilot bunu bir satır olarak kaydeder ve bu klasördeki her yeni sohbet onu bilerek başlar. "Ekranlarla ilgili notu unut" derseniz siler.
+Sohbet bitince Copilot her şeyi unutur. Ulak Bar önemli olanı saklar ve bir sonraki sohbete verir.
 
-Notlar proje klasörünüzdeki `.ulak/notes.md` dosyasındadır; her satır bir not, en fazla 30 tane ve her biri en fazla 1000 karakter. Günün sonunda "Bugünlük bu kadar, neyin bittiğini ve neyin kaldığını not al" da diyebilirsiniz. Dosyayı kendiniz de açıp değiştirebilirsiniz. Git bu klasörü dışarıda bıraktığı için ekibinize gitmez; herkesin bilmesi gerekenlerin yeri `AGENTS.md` dosyasıdır. Notlar Copilot'a yeni sohbetin ilk metniyle gider. Parolaya benzeyen bir şey kaydedilmez.
+**Sohbette söylemeniz yeter:** "Ekranlarımız `OrderForm` dosyasındaki kalıba uyar, bunu hatırla", "Bundan sonra commit mesajlarını İngilizce yaz", "Ekranlarla ilgili satırı unut". Copilot verdiğiniz kararları, dosya değiştiren bir işin sonunda da neyin bitip neyin kaldığını kendiliğinden yazar. Önceden sormaz; her değişikliği panelde görürsünüz, sizinle ve kurallarınızla ilgili satırlar öne çıkar.
+
+| Ne saklar | Nerede | Kime gider |
+|---|---|---|
+| Kim olduğunuz ve nasıl çalışmayı sevdiğiniz | `core/profile.md` | Her sohbete |
+| "Asla main'e push etme" gibi kurallarınız | `core/rules.md` | Her sohbete |
+| Proje: ne olduğu, komutları, işin durumu, kararlar | `projects/<ad>/` | O projenin sohbetlerine |
+| Kişiler, araçlar ve her projede geçerli diğer bilgiler | `people/`, `tools/` gibi klasörler | Onları arayan sohbete |
+
+- **Bir klasörü ilk açışınızda Ulak sorar:** yeni bir proje mi, bildiği bir projenin parçası mı, yoksa hafızasız mı kalsın? Aynı deponun başka bir kopyasını veya git worktree'sini tanır.
+- **Geri alma.** Paneldeki beyin simgesi Hafıza sayfasını açar: bu sohbette ve son zamanlarda ne değiştiği, yanında **Geri al** ile. Değişikliği açık olan sohbet yaptıysa Copilot aynı şeyi yeniden yazmasın diye kısa bir not panoya kopyalanır.
+- **Düz dosyalar.** Hepsi Mac'inizde, `~/.config/ulak/memory` klasöründe Markdown olarak durur. **Klasörü aç** sizi oraya götürür; kendiniz de değiştirebilirsiniz. Geçmişi Ulak'ın kendi git deposundadır ve hiçbir yere push edilmez.
+- **Toparla.** Dosyalar uzayınca veya satırlar yanlış yerde kalınca sayfa bunu söyler. **Toparla**, Copilot'un onları düzene sokacağı metni kopyalar.
+- **Kapatmak** için sayfanın üstündeki anahtarı kullanın. Dosyalar yerinde kalır.
+
+Ekibinizin de bilmesi gerekenlerin yeri hafıza değil, projedeki `AGENTS.md` dosyasıdır.
+
+> [!NOTE]
+> Önceki sürümlerin `.ulak/notes.md` dosyasındaki notları klasörü açınca hafızaya alınır. Eski `.ulak` klasörü artık kullanılmaz; isterseniz Hafıza sayfasından silebilirsiniz.
 
 ### Sohbete nasıl devam ederim?
 
@@ -260,7 +279,8 @@ Küçük bir pencere tam olarak ne yapılacağını gösterir. Panelden de cevap
 - **Yeni sürümü GitHub'a sorar.** Uygulama açılınca ve paneli açtığınızda, en fazla saatte bir, bu reponun son sürüm sayfasına bakar. GitHub bunu herhangi bir ziyaret gibi görür. Kapatmak için: `defaults write app.ulak.bar updates -bool false`.
 - **Panonuza karışmaz.** Kopyaladığınız metne yalnızca cevap beklenirken bakılır; cevap değilse kullanılmaz.
 - **Klasörün dışına yazamaz.** Copilot'un dosya değişiklikleri seçtiğiniz klasörle sınırlıdır. Çalıştırdığı komutlar için bu sınır yoktur; izinler bunun içindir.
-- **Dosyalarınızın önceki halleri Mac'inizde kalır.** Ulak Bar bunları geri alma için projenizin `.ulak` klasöründe tutar.
+- **Hafıza da sohbete gider.** Profiliniz, kurallarınız ve projenin özeti her sohbetin ilk metnindedir; diğer hafıza dosyaları Copilot isteyince gider. Başka projelere ait olanlar, Copilot o projenin adını vermedikçe gösterilmez. Parolaya benzeyen bir şey kaydedilmez.
+- **Projenize Ulak'a ait hiçbir şey konmaz.** Hafıza, ayarlar, sohbetler ve geri alma için gereken eski dosya halleri Mac'inizdeki `~/.config/ulak` klasöründedir. 90 günden eski sohbetler ve bir klasörün son 50 sohbetinden öncekiler silinir.
 - **Gizli bilgiler maskelenir.** Parola veya anahtara benzeyen metin, kopyalanmadan önce değiştirilir. Bu ek bir önlemdir, garanti değildir.
 
 ## Sık sorulanlar
@@ -271,7 +291,7 @@ Küçük bir pencere tam olarak ne yapılacağını gösterir. Panelden de cevap
 
 **Copilot'un yaptığını nasıl geri alırım?** Panelde **dosya değişti** satırına, sonra **Geri al** düğmesine tıklayın. Neleri kapsadığı [yukarıda](#değişiklikleri-görün-geri-alın-commit-edin). Bir komutun sildiği şeye karşı yalnızca git veya yedek işe yarar; git altında bir klasör önermemizin nedeni bu.
 
-**İki klasörde aynı anda çalışabilir miyim?** Hayır, ama panelden klasör değiştirebilirsiniz. Her klasör kendi sohbetini hatırlar. Copilot bir git worktree oluşturduysa panelden o klasörü seçin: orası kendi başına bir projedir.
+**İki klasörde aynı anda çalışabilir miyim?** Hayır, ama panelden klasör değiştirebilirsiniz. Her klasör kendi sohbetini hatırlar. Copilot bir git worktree oluşturduysa panelden o klasörü seçin: sohbeti ayrıdır, hafızası projeyle ortaktır.
 
 **Güvercin yeşilken ne yapmalıyım?** Sohbete normal şekilde devam edin; Copilot komut bloğu yazarsa kopyalayın.
 
@@ -302,6 +322,8 @@ curl -fsSL https://raw.githubusercontent.com/usanli/ulak-bar/main/install.sh | s
 ```
 
 Homebrew ile kurduysanız: `brew uninstall --cask ulak-bar`.
+
+Hafızanız ve ayarlarınız `~/.config/ulak` klasöründe kalır; artık istemiyorsanız o klasörü silin.
 
 ## Sınırlar
 

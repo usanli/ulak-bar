@@ -21,6 +21,7 @@
 - **The chat stays a chat.** Copilot talks in ordinary text and adds one command block only when something has to happen on your Mac.
 - **Nothing happens behind your back.** See every change in green and red, undo it with one click, commit it with another.
 - **You decide.** Five modes, from one that asks at every step to **Mad Bird**, which never asks.
+- **It remembers.** What you tell Copilot to keep, and where the work stands, is there in the next chat. Notes are plain files on your Mac, and every change can be undone.
 - **It reads documents too.** Word, Excel, PowerPoint, PDF and Outlook files reach Copilot as text. The reader is inside the app and works without a network.
 - **Open.** A native app with all of its source here. The download is about 32 MB, nearly all of it the document reader.
 
@@ -133,7 +134,8 @@ You never write these yourself; you only tell Copilot in your own words what you
 | `RUN` | Runs a command. In a folder under git, Copilot also sees which project files the command changed. It does not run when an edit before it in the same reply failed. | "Install the packages." |
 | `CHECK` | Runs the project's tests or checks. If they pass, Copilot gets one line that says how many, otherwise only the errors and the code they point to. | "Make sure the tests pass." |
 | `UNDO` | Takes back Copilot's last change, or the last one of a single file. | "That was worse, undo it." |
-| `NOTE` | Keeps a line that every new chat about this project starts with, or forgets one. | "Keep in mind: never touch the `legacy` folder." |
+| `MEM` | Finds, reads and changes its [memory](#memory): adds a line, corrects it or drops it. | "Remember: never touch the `legacy` folder." |
+| `NOTE` | The short form: keeps a line in the memory of this project, or forgets one. | "Note what is left for tomorrow." |
 | `REPORT` | Gathers what was tried: the changes that stand, what was refused and why, the last errors and the tests that last passed. | "You're going round in circles, get a report." |
 | `DONE` | Says that the work is finished. | |
 
@@ -152,11 +154,29 @@ Put the document into the project folder and name it in the chat: "Read analysis
 - **Nothing leaves your Mac for this.** The document is read by a part of the app that has no network and cannot write files. What Copilot asks for goes into the text you paste, with secrets masked, as with any file.
 - **Documents are only read.** Copilot does not change them. Scanned pages, pictures and files that ask for a password cannot be read.
 
-### Notes that stay
+### Memory
 
-Tell Copilot what should hold in every chat: "Keep in mind that our screens follow the pattern in `OrderForm`." It keeps a line, and every new chat in this folder starts with it. "Forget the note about the screens" drops it.
+Copilot forgets everything when a chat ends. Ulak Bar keeps what matters and gives it to the next one.
 
-The notes are in `.ulak/notes.md` in your project folder, one per line, 30 at most, each up to 1000 characters. At the end of a day you can say "That is all for today, note what is done and what is left." You can read and change the file yourself. Git leaves the folder out, so your team does not get them; what everyone should know belongs in `AGENTS.md`. The notes reach Copilot with the first text of a new chat. Something that looks like a password is not kept.
+**Just say it in the chat:** "Remember that our screens follow the pattern in `OrderForm`", "From now on write commit messages in English", "Forget the line about the screens". Copilot also keeps by itself what you decided and, after a task that changed files, what is done and what is left. It does not ask first; the panel shows each change, and lines about you and your rules stand out.
+
+| It keeps | Where | Who gets it |
+|---|---|---|
+| Who you are and how you like to work | `core/profile.md` | Every chat |
+| Your rules, such as "never push to main" | `core/rules.md` | Every chat |
+| The project: what it is, its commands, where the work stands, decisions | `projects/<name>/` | Chats about that project |
+| People, tools and other things that hold in any project | folders such as `people/` and `tools/` | A chat that looks for them |
+
+- **The first time you open a folder, Ulak asks** whether it is a new project, part of one it knows, or should have no memory. Another clone or a git worktree of the same repository is recognised.
+- **Undo.** The brain in the panel opens the Memory page: what changed in this chat and lately, with **Undo** beside it. If the open chat made the change, a short note for it is copied, so that Copilot does not write it again.
+- **Plain files.** Everything is Markdown in `~/.config/ulak/memory` on your Mac. **Open the folder** takes you there, and you can edit it yourself. Ulak keeps the history in a git repository of its own, which is never pushed.
+- **Tidy.** When files get long or lines lie in the wrong place, the page says so. **Tidy** copies a text that lets Copilot put them in order.
+- **Switch it off** with the switch at the top of the page. The files stay.
+
+What your whole team should know belongs in `AGENTS.md` in the project, not in memory.
+
+> [!NOTE]
+> Notes of earlier versions in `.ulak/notes.md` are taken over when you open the folder. The old `.ulak` folder is no longer used; delete it on the Memory page when you like.
 
 ### Going on with the chat
 
@@ -262,7 +282,8 @@ A small window shows exactly what is about to happen. You can answer in the menu
 - **It asks GitHub for new versions.** When the app starts, and when you open the panel, at most once an hour, it looks at the page of this repository's latest release. GitHub sees that request as it sees any visit. To switch it off: `defaults write app.ulak.bar updates -bool false`.
 - **Your clipboard is left alone.** Copied text is looked at only while a reply is awaited, and used only if it is one.
 - **Files outside the folder are out of reach.** Copilot's file changes stay in the folder you chose. Commands have no such limit; that is what the permissions are for.
-- **Earlier versions of your files stay on your Mac.** For the undo, Ulak Bar keeps them in the folder `.ulak` of your project.
+- **Memory goes to the chat too.** Your profile, your rules and the summary of the project are part of the first text of every chat, other memory files when Copilot asks for them. What belongs to other projects is not shown unless Copilot names that project. Something that looks like a password is not kept.
+- **Nothing of Ulak's is put into your project.** Memory, settings, chats and the earlier versions of your files that the undo needs are in `~/.config/ulak` on your Mac. Chats older than 90 days are deleted, and so are all but the last 50 of a folder.
 - **Secrets are masked.** Text that looks like a password or key is replaced before it is copied. This is a safety net, not a guarantee.
 
 ## Questions
@@ -273,7 +294,7 @@ A small window shows exactly what is about to happen. You can answer in the menu
 
 **How do I undo what Copilot did?** Click **files changed** in the panel, then **Undo**. See [above](#see-undo-and-commit-the-changes) for what it covers. Only git or a backup helps against a command that deleted something, which is why we suggest a folder under git.
 
-**Can I work on two folders at once?** No, but you can switch folders in the panel. Each one remembers its own chat. When Copilot has made a git worktree, choose that folder in the panel: it is a project of its own.
+**Can I work on two folders at once?** No, but you can switch folders in the panel. Each one remembers its own chat. When Copilot has made a git worktree, choose that folder in the panel: it has a chat of its own and shares the memory of the project.
 
 **What do I do while the pigeon is green?** Go on with the chat, and copy a command block when Copilot writes one.
 
@@ -304,6 +325,8 @@ curl -fsSL https://raw.githubusercontent.com/usanli/ulak-bar/main/install.sh | s
 ```
 
 With Homebrew: `brew uninstall --cask ulak-bar`.
+
+Your memory and settings stay in `~/.config/ulak`; delete that folder if you don't want them any more.
 
 ## Limitations
 

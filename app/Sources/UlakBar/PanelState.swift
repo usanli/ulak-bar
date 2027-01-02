@@ -4,7 +4,7 @@ import UlakBarCore
 /// What the panel shows and what its buttons do. The app fills it in.
 @MainActor
 final class PanelState: ObservableObject {
-    enum Page { case main, settings }
+    enum Page { case main, settings, memory }
 
     @Published var page = Page.main
     @Published var light = Light.off
@@ -29,6 +29,11 @@ final class PanelState: ObservableObject {
     }
 
     @Published var update = Update.none
+
+    /// What the last reply changed in memory.
+    @Published var memoryLines: [String] = []
+    /// What ulak said when it opened the folder.
+    @Published var openingNotes: [String] = []
 
     @Published var asksPermission = false
     var answer: (String) -> Void = { _ in }

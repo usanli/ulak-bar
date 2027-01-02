@@ -14,6 +14,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 
 from ulak.core.edit.matcher import ESCAPE_LEAD
+from ulak.core.memory.guard import unescape, was_escaped
+from ulak.core.memory.messages import BELOW, SPACE
 from ulak.core.types import (
     Action,
     Hunk,
@@ -36,6 +38,11 @@ _WAITING = "WAITING"
 _SEARCH = "SEARCH"
 _REPLACE = "REPLACE"
 _END = "END"
+# Two verbs of the tools whose text a chat may have escaped.
+MEM = "MEM"
+_NOTE = "NOTE"
+# `@@ MEM_ADD`, which is no sentinel.
+_JOINED_MEM = re.compile(r"^[ \t]*@@[ \t]*MEM[._-]")
 # Normalisation of a reply (the byte order mark is
 # U+FEFF and goes with the zero-width characters).
 _NORMALISE = str.maketrans(
@@ -96,6 +103,11 @@ def _shown(text: str, limit: int = 60) -> str:
 def _count(number: int, noun: str) -> str:
     """'1 `@@ SEARCH` line' or '2 `@@ SEARCH` lines'."""
     return f"{number} {noun}" if number == 1 else f"{number} {noun}s"
+
+
+def _only_needs_text(memory: bool, text: str) -> bool:
+    """A MEM command other than REWRITE that lacks its text says so itself."""
+    return memory and text.split()[0].upper() != "REWRITE"
 
 
 def _blank(line: str) -> bool:
@@ -200,6 +212,8 @@ class _Parser:
         self.around: str | None = None
         # The reply starts with a command: only the block was copied.
         self.block_only = False
+        # The chat turned every `<` of the reply into `&lt;`.
+        self.escaped = False
 
     # Problems
 
@@ -240,6 +254,7 @@ class _Parser:
             lines.pop()  # the text ended with a newline, or was empty
         first = next((line for line in lines if not _blank(line)), "")
         self.block_only = SENTINEL.match(first) is not None
+        self.escaped = was_escaped(text)
         for number, line in enumerate(lines, 1):
             self._line(number, line)
         self._close_line()
@@ -319,20 +334,28 @@ class _Parser:
         while count < len(body) and (not text.strip() or goes_on(text)):
             text += "\n" + unescape_body_line(body[count])
             count += 1
-        if any(not _blank(line) for line in body[:count]) and goes_on(text):
+        memory = block.spec.verb == MEM
+        written = memory or any(not _blank(line) for line in body[:count])
+        if written and text.strip() and goes_on(text) and not _only_needs_text(memory, text):
+            what = "a quote, bracket or here-document of the command is not closed"
+            if memory:
+                what = "the command has no `@@ END`"
             self._refuse(
                 block,
                 "truncated",
-                "a quote, bracket or here-document of the command is not closed; it was not run",
+                f"{what}; it was not run",
                 opened.number,
                 "resend the whole command and end it with `@@ END`",
             )
             return None
         if (
-            (self.around is not None or self.block_only)
+            (self.around is not None or self.block_only or memory)
             and count < len(body)
             and not _blank(body[count])
         ):
+            if memory:
+                self._refuse(block, "malformed", BELOW, opened.number, _RESEND)
+                return None
             self._refuse(
                 block,
                 "malformed",
@@ -517,8 +540,14 @@ class _Parser:
     def _build(
         self, block: _Block, body: str, hunks: tuple[Hunk, ...], number: int
     ) -> Action | None:
+        argument = block.argument
+        decode = self.escaped and block.spec.verb in (MEM, _NOTE)
+        if decode:
+            argument, body = unescape(argument), unescape(body)
         try:
-            action = block.spec.parse_args(block.argument, body, hunks)
+            action = block.spec.parse_args(argument, body, hunks)
+            if decode:
+                action = dataclasses.replace(action, unescaped=True)  # type: ignore[call-arg]
         except ToolArgError as exc:
             self._refuse(block, "malformed", str(exc), number, "correct the block and resend it")
             return None
@@ -528,6 +557,17 @@ class _Parser:
 
     def _outside(self, number: int, line: str, match: re.Match[str] | None) -> None:
         if match is None:
+            if _JOINED_MEM.match(line) and MEM in self.verbs:
+                # Would be ordinary talk, and the model would take it as done.
+                self.blocks += 1
+                self.problems.append(
+                    ParseProblem(
+                        kind="malformed",
+                        message=f"block {self.blocks} (MEM): malformed, {SPACE}",
+                        line=number,
+                        block_index=self.blocks,
+                    )
+                )
             self.prose.append(line)
             if not _blank(line) and FENCE.match(line) is None:
                 self.end_allowed = False
@@ -567,7 +607,7 @@ class _Parser:
                 self._problem(
                     "unknown_verb",
                     f"line {number}: unknown_verb, `@@ {verb}` is not a known verb; ignored; "
-                    f"the commands are {', '.join(self.verbs)}",
+                    f"the commands are {', '.join(v for v, s in self.verbs.items() if s.listed)}",
                     number,
                 )
                 return
@@ -646,6 +686,7 @@ class Protocol:
             reply_to=parser.reply_to,
             has_sentinels=bool(seen),
             waiting=_WAITING in seen and seen <= {_REPLY, _WAITING},
+            unfenced=parser.around is None and not parser.block_only,
         )
 
 

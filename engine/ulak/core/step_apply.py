@@ -17,6 +17,7 @@ from ulak.core.baseline import Revert, baseline_entry, reverts_of_write
 from ulak.core.edit.applier import BY_USER, Applier, added_markup, and_list, markup_warning
 from ulak.core.edit.matcher import escape_at_line
 from ulak.core.gitinfo import GitInfo
+from ulak.core.memory.messages import Refusal
 from ulak.core.policy import ALWAYS_ASKS
 from ulak.core.project import test_commands
 from ulak.core.redact.redactor import PLACEHOLDER_RE
@@ -32,13 +33,16 @@ from ulak.core.types import (
     CreateFile,
     EditFile,
     Hunk,
+    MemoryCommand,
     ModelReply,
     ParseProblem,
     PolicyRefusal,
     ReadFile,
     RewriteFile,
     RunCommand,
+    SaveNote,
     UlakError,
+    is_memory_write,
 )
 from ulak.core.undo import UndoStore
 from ulak.tools.context import ToolContext
@@ -167,8 +171,13 @@ class ApplyMixin(MachineCore):
         )
         for problem in problems:
             self.io.notify(f"{turn_id}: {problem}")
-        results, checks = self._apply(reply.actions, turn_id, reply.problems)
-        self.applied = Applied(turn_id, tuple(results), tuple(checks))
+        self.memory.begin_reply(turn_id, reply.actions, reply.problems, unfenced=reply.unfenced)
+        try:
+            results, checks = self._apply(reply.actions, turn_id, reply.problems)
+        finally:
+            remembered = self.memory.end_reply()
+        self.applied = Applied(turn_id, tuple(results), tuple(checks), remembered)
+        state.memory_undone.clear()
         state.consumed_reply_hashes.append(digest)
         state.submission = None
         state.pending_results = [*results, *checks]
@@ -211,7 +220,9 @@ class ApplyMixin(MachineCore):
         for action in actions:
             restored, unknown, outside = self._restore(action)
             entry = _Entry(original=action, restored=restored, unknown=unknown)
-            if outside:
+            if outside and isinstance(action, (MemoryCommand, SaveNote)):
+                entry.result = self.memory.refuse(action, Refusal("R-PLACEHOLDER"))
+            elif outside:
                 entry.result = ActionResult(
                     action=action,
                     status="refused",
@@ -235,6 +246,9 @@ class ApplyMixin(MachineCore):
         for entry in entries:
             if entry.result is not None:
                 continue
+            if not is_memory_write(entry.restored):
+                # Nothing else runs while the memory is locked.
+                self.memory.close_group()
             if isinstance(entry.restored, (RunCommand, CheckProject)):
                 # On the files as they were it would show nothing, or do harm.
                 missing = self._missing_change(entry, entries, problems)
@@ -252,6 +266,7 @@ class ApplyMixin(MachineCore):
                     writes_done = True
                 continue
             entry.result = self._handle(entry.restored, ctx, turn_id)
+        self.memory.close_group()
         results = [self._final_result(entry) for entry in entries]
         self._log_results(turn_id, results)
         wrote = any(
@@ -307,6 +322,8 @@ class ApplyMixin(MachineCore):
         action = self._redacted_action(entry.original)
         if isinstance(action, ReadFile) and isinstance(result.action, ReadFile):
             # With the path and the lines the handler found.
+            action = self._redacted_action(result.action)
+        if isinstance(action, MemoryCommand) and isinstance(result.action, MemoryCommand):
             action = self._redacted_action(result.action)
         return dataclasses.replace(result, action=action, summary=summary)
 

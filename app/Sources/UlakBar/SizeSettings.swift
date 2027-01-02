@@ -155,10 +155,7 @@ final class SizeSettings: ObservableObject {
 
     private func open() async throws -> Server {
         if let server, server.running { return server }
-        let environment = await Launch.environment()
-        guard let ulak = Launch.ulak(environment) else { throw ServerError(Launch.noPython) }
-        let new = Server(command: ulak, environment: environment, home: try Launch.home())
-        try await new.start()
+        let new = try await Launch.server()
         server = new
         return new
     }

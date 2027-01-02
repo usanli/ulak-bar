@@ -26,7 +26,6 @@ import hashlib
 import json
 import math
 import os
-import posixpath
 import re
 import tomllib
 import unicodedata
@@ -36,6 +35,7 @@ from pathlib import Path
 from types import MappingProxyType
 from typing import Any, Literal, TypeAlias
 
+from ulak.core.home import read_json, ulak_home, write_json
 from ulak.core.policy import CommandPolicy
 from ulak.core.types import ConfigError, Mode
 from ulak.platform import fileops
@@ -44,6 +44,10 @@ PROJECT_FILE = "ulak.toml"
 GLOBAL_FILE = "config.toml"
 TRUST_FILE = "trusted.json"
 PROJECT_ORIGIN = "project:ulak.toml"
+# The settings of a project in memory, in `project-settings/<slug>.toml`; the table
+# `[project]` there says what belongs to the project and is no setting.
+SETTINGS_ORIGIN = "project:project-settings/"
+SETTINGS_TABLE = "project"
 NewlineMode: TypeAlias = Literal["auto", "lf", "crlf"]
 RedactMode: TypeAlias = Literal["placeholder", "block"]
 # "most" is no configuration value: the app sets it while ulak runs.
@@ -53,13 +57,13 @@ ApprovalMode: TypeAlias = Literal["ask", "most", "auto"]
 # The project file, the environment and the command
 # line that set one raise ConfigError, except for USER_LAYER_KEYS.
 GLOBAL_ONLY_KEYS: frozenset[str] = frozenset(
-    {"commands.shell", "commands.env", "commands.approval"}
+    {"commands.shell", "commands.env", "commands.approval", "memory.enabled"}
 )
 
 # Global-only keys that the environment and the command line may set as
 # well: they are the user's own layers, and only a cloned project file must
 # never set these.
-USER_LAYER_KEYS: frozenset[str] = frozenset({"commands.approval"})
+USER_LAYER_KEYS: frozenset[str] = frozenset({"commands.approval", "memory.enabled"})
 
 # Project values that weaken a safety default. A project
 # value is compared with the value the key has without the project file
@@ -166,6 +170,15 @@ class RedactConfig:
 
 
 @dataclass(frozen=True)
+class MemoryConfig:
+    enabled: bool
+    line_chars: int
+    profile_chars: int
+    project_chars: int
+    file_chars: int
+
+
+@dataclass(frozen=True)
 class Config:
     core: CoreConfig
     context: ContextConfig
@@ -176,9 +189,11 @@ class Config:
     checks: tuple[CheckConfig, ...]
     auto: AutoConfig
     redact: RedactConfig
+    memory: MemoryConfig
     # raw tables per backend name; backend packages merge their DEFAULTS
     backends: Mapping[str, Mapping[str, Any]]
-    # dotted key -> "default" | "global:<path>" | "project:ulak.toml" | "env:ULAK_..." | "cli"
+    # dotted key -> "default" | "global:<path>" | "project:ulak.toml" |
+    # "project:project-settings/<slug>.toml" | "env:ULAK_..." | "cli"
     origins: Mapping[str, str]
     # True when the project file's checks, allow entries and safety-weakening
     # values are approved (or absent)
@@ -198,14 +213,15 @@ class _Key:
     default: Any
     choices: tuple[str, ...] = ()
     minimum: int = 0
+    maximum: int | None = None
 
 
 def _s(default: str, *choices: str) -> _Key:
     return _Key("str", default, choices)
 
 
-def _i(default: int, minimum: int = 0) -> _Key:
-    return _Key("int", default, minimum=minimum)
+def _i(default: int, minimum: int = 0, maximum: int | None = None) -> _Key:
+    return _Key("int", default, minimum=minimum, maximum=maximum)
 
 
 def _b(default: bool) -> _Key:
@@ -267,6 +283,13 @@ _SCHEMA: dict[str, dict[str, _Key]] = {
         "entropy": _b(False),
         "extra_secret_files": _l(),
     },
+    "memory": {
+        "enabled": _b(True),
+        "line_chars": _i(300, 100, 500),
+        "profile_chars": _i(800, 200),
+        "project_chars": _i(1400, 300),
+        "file_chars": _i(3700, 1000),
+    },
 }
 
 _SECTION_TYPES: dict[str, type[Any]] = {
@@ -278,6 +301,7 @@ _SECTION_TYPES: dict[str, type[Any]] = {
     "check_options": ChecksConfig,
     "auto": AutoConfig,
     "redact": RedactConfig,
+    "memory": MemoryConfig,
 }
 
 # Keys and sections of earlier versions. A file that still has one is read
@@ -317,30 +341,8 @@ _ENV_FALSE = frozenset({"0", "false", "no", "off"})
 # Locations
 
 
-def global_config_dir(env: Mapping[str, str], platform: str) -> Path:
-    """Return the global configuration directory.
-
-    ULAK_CONFIG_DIR wins. Windows: %APPDATA%\\ulak (falling back to
-    %USERPROFILE%\\AppData\\Roaming\\ulak). Elsewhere: $XDG_CONFIG_HOME/ulak
-    when it is absolute, else $HOME/.config/ulak.
-    """
-    override = env.get("ULAK_CONFIG_DIR", "")
-    if override:
-        return Path(override)
-    if platform == "win32":
-        appdata = env.get("APPDATA", "")
-        if appdata:
-            return Path(appdata) / "ulak"
-        profile = env.get("USERPROFILE", "")
-        base = Path(profile) if profile else Path.home()
-        return base / "AppData" / "Roaming" / "ulak"
-    xdg = env.get("XDG_CONFIG_HOME", "")
-    # The XDG specification says relative paths are invalid and ignored.
-    if xdg and posixpath.isabs(xdg):
-        return Path(xdg) / "ulak"
-    home = env.get("HOME", "")
-    base = Path(home) if home else Path.home()
-    return base / ".config" / "ulak"
+# The folder of config.toml is ulak's own folder.
+global_config_dir = ulak_home
 
 
 def _read_file(path: Path, origin: str) -> bytes | None:
@@ -403,6 +405,10 @@ def _convert(dotted: str, spec: _Key, value: object, origin: str) -> object:
         if value < spec.minimum:
             raise ConfigError(
                 f"invalid value for key {dotted} in {origin}: must be at least {spec.minimum}"
+            )
+        if spec.maximum is not None and value > spec.maximum:
+            raise ConfigError(
+                f"invalid value for key {dotted} in {origin}: must be at most {spec.maximum}"
             )
         result = value
     elif spec.kind == "bool":
@@ -792,20 +798,22 @@ def _weakened(layer: _Layer, below: Mapping[str, Any]) -> list[_Weakened]:
 
 
 def _asked_again(
-    stored: Mapping[str, Any] | None, digest: str, weakened: Sequence[_Weakened]
+    name: str, stored: Mapping[str, Any] | None, digest: str, weakened: Sequence[_Weakened]
 ) -> str:
     """Why the question comes back for a stored approval; "" for a first question."""
     if stored is None:
         return ""
+    if stored.get("by") == "ulak":
+        return f"{name} was changed outside ulak"
     when = _escape_invisible(str(stored["approved_at"])) or "an earlier run"
     if stored["sha256"] != digest:
         return (
-            f"{PROJECT_FILE} changed since you approved it on {when}; "
+            f"{name} changed since you approved it on {when}; "
             "any change to the file asks again"
         )
     new = [item.line for item in weakened if item.line not in stored["weakened"]]
     return (
-        f"{PROJECT_FILE} is unchanged since you approved it on {when}, but with the global file "
+        f"{name} is unchanged since you approved it on {when}, but with the global file "
         f"as it is now it also weakens: {', '.join(_escape_invisible(line) for line in new)}"
     )
 
@@ -863,13 +871,22 @@ def _global_layers(global_dir: Path | None) -> list[_Layer]:
 
 
 def _project_layer(
-    root: Path, below_layers: Sequence[_Layer]
+    path: Path, origin: str, below_layers: Sequence[_Layer], warnings: list[str]
 ) -> tuple[_Layer, str, list[_Weakened]] | None:
-    """The project file's layer, its hash and the values it weakens; None without a file."""
-    data = _read_file(root / PROJECT_FILE, PROJECT_ORIGIN)
+    """A project's layer, its file's hash and the values it weakens; None without a file."""
+    data = _read_file(path, origin)
     if data is None:
         return None
-    layer = _file_layer(_parse_toml(data, PROJECT_ORIGIN), PROJECT_ORIGIN, project=True)
+    tables = _parse_toml(data, origin)
+    if origin.startswith(SETTINGS_ORIGIN):
+        tables.pop(SETTINGS_TABLE, None)
+        for dotted in sorted(GLOBAL_ONLY_KEYS):
+            section, key = dotted.split(".")
+            table = tables.get(section)
+            if isinstance(table, dict) and key in table:
+                del table[key]
+                warnings.append(f"ignored {dotted} in {path.name}: it belongs in config.toml")
+    layer = _file_layer(tables, origin, project=True)
     below = _defaults()
     for lower in below_layers:
         below.update(lower.values)
@@ -905,11 +922,73 @@ def _covers(stored: Mapping[str, Any] | None, digest: str, weakened: Sequence[_W
     )
 
 
+class _Approvals:
+    """Where the approval of a project file is kept: by folder, or by project."""
+
+    def __init__(self, global_dir: Path | None, root: Path, settings: Path | None) -> None:
+        self.global_dir = global_dir
+        self.root = root
+        self.settings = settings
+        self.path = root / PROJECT_FILE if settings is None else settings
+
+    @property
+    def where(self) -> Path:
+        assert self.global_dir is not None
+        return settings_hashes(self.global_dir) if self.settings else _store_path(self.global_dir)
+
+    def read(self, warnings: list[str]) -> Mapping[str, Any] | None:
+        if self.global_dir is None:
+            return None
+        if self.settings is not None:
+            found = read_json(self.where).get(self.settings.stem)
+            if not isinstance(found, dict) or not isinstance(found.get("sha256"), str):
+                return None
+            return {"approved_at": "", "weakened": [], **found}
+        approvals, problem = _read_store(self.global_dir)
+        if problem is not None:
+            warnings.append(problem)
+        return approvals.get(_root_key(self.root))
+
+    def covers(
+        self, stored: Mapping[str, Any] | None, digest: str, weakened: Sequence[_Weakened]
+    ) -> bool:
+        if stored is not None and self.settings is not None and stored.get("by") == "ulak":
+            return bool(stored["sha256"] == digest)
+        return _covers(stored, digest, weakened)
+
+    def store(self, digest: str, shown: Sequence[str]) -> None:
+        assert self.global_dir is not None
+        if self.settings is None:
+            _store_approval(self.global_dir, self.root, digest, shown)
+        else:
+            store_settings_hash(self.global_dir, self.settings.stem, digest, shown)
+
+
+def settings_hashes(home: Path) -> Path:
+    """The hashes of the project settings that ulak wrote or the user approved."""
+    return home / "state" / "settings-sha.json"
+
+
+def store_settings_hash(
+    home: Path, slug: str, digest: str | None, shown: Sequence[str] | None = None
+) -> None:
+    """Keep the hash of a settings file, as approved with `shown` or as written by ulak.
+
+    With `digest` None the entry goes.
+    """
+    path = settings_hashes(home)
+    data = {name: value for name, value in read_json(path).items() if name != slug}
+    if digest is not None:
+        at = datetime.datetime.now(datetime.UTC).isoformat(timespec="seconds")
+        entry: dict[str, Any] = {"sha256": digest, "approved_at": at}
+        data[slug] = {**entry, **({"by": "ulak"} if shown is None else {"weakened": list(shown)})}
+    write_json(path, data)
+
+
 def _apply_trust(
     layer: _Layer,
-    root: Path,
+    approvals: _Approvals,
     digest: str,
-    global_dir: Path | None,
     confirm: Callable[[str], bool | None] | None,
     warnings: list[str],
     weakened: Sequence[_Weakened],
@@ -919,27 +998,22 @@ def _apply_trust(
     allow = _new_allow(layer)
     if not _needs_approval(layer, weakened):
         return True
-    approved = False
-    stored: Mapping[str, Any] | None = None
-    if global_dir is not None:
-        approvals, problem = _read_store(global_dir)
-        if problem is not None:
-            warnings.append(problem)
-        stored = approvals.get(_root_key(root))
-        approved = _covers(stored, digest, weakened)
-    reason = "" if approved else _asked_again(stored, digest, weakened)
-    prompt = _trust_prompt(root / PROJECT_FILE, layer, weakened, reason)
+    name = approvals.path.name
+    stored = approvals.read(warnings)
+    approved = approvals.covers(stored, digest, weakened)
+    reason = "" if approved else _asked_again(name, stored, digest, weakened)
+    prompt = _trust_prompt(approvals.path, layer, weakened, reason)
     if not approved and confirm is not None and confirm(prompt) is True:
         approved = True
-        if global_dir is None:
-            warnings.append("approval of ulak.toml applies to this run only: no global directory")
+        if approvals.global_dir is None:
+            warnings.append(f"approval of {name} applies to this run only: no global directory")
         else:
             try:
-                _store_approval(global_dir, root, digest, [item.line for item in weakened])
+                approvals.store(digest, [item.line for item in weakened])
             except (OSError, fileops.FileOpError) as error:
                 warnings.append(
-                    f"approval of ulak.toml applies to this run only: cannot write "
-                    f"{_store_path(global_dir)} ({_write_problem(error)})"
+                    f"approval of {name} applies to this run only: cannot write "
+                    f"{approvals.where} ({_write_problem(error)})"
                 )
     if approved:
         return True
@@ -953,7 +1027,7 @@ def _apply_trust(
         parts.append(f"the key{'s' if len(weakened) != 1 else ''} {names}")
     listed = parts[-1] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
     warnings.append(
-        f"ulak.toml: {listed} not approved and ignored; "
+        f"{name}: {listed} not approved and ignored; "
         "they are used once you approve them when ulak asks"
     )
     layer.checks = None
@@ -984,8 +1058,13 @@ def load_config(
     env: Mapping[str, str],
     cli: Mapping[str, Any],
     confirm: Callable[[str], bool | None] | None,
+    settings: Path | None = None,
 ) -> Config:
     """Merge defaults, global file, project file, environment and cli.
+
+    `settings`: the settings of the folder's project in memory, which are read
+    instead of its ulak.toml.
+
 
     root None means no project file; global_dir None means no global file
     and no stored approvals. confirm is asked (once) when the project file
@@ -998,12 +1077,13 @@ def load_config(
     layers = _global_layers(global_dir)
     project_trusted = True
     if root is not None:
-        project = _project_layer(root, layers)
+        path = root / PROJECT_FILE if settings is None else settings
+        origin = PROJECT_ORIGIN if settings is None else f"{SETTINGS_ORIGIN}{settings.name}"
+        project = _project_layer(path, origin, layers, warnings)
         if project is not None:
             layer, digest, weakened = project
-            project_trusted = _apply_trust(
-                layer, root, digest, global_dir, confirm, warnings, weakened
-            )
+            approvals = _Approvals(global_dir, root, settings)
+            project_trusted = _apply_trust(layer, approvals, digest, confirm, warnings, weakened)
             layers.append(layer)
     layers.extend(_env_layers(env))
     layers.append(_cli_layer(cli))
@@ -1042,6 +1122,7 @@ def load_config(
         checks=checks,
         auto=sections["auto"],
         redact=sections["redact"],
+        memory=sections["memory"],
         backends=MappingProxyType(
             {name: MappingProxyType(table) for name, table in backends.items()}
         ),
@@ -1049,6 +1130,38 @@ def load_config(
         project_trusted=project_trusted,
         warnings=tuple(warnings),
     )
+
+
+@dataclass(frozen=True)
+class Offered:
+    """What a folder's ulak.toml has to give to the settings of its project."""
+
+    digest: str
+    # Keys and `checks` that were not approved.
+    dropped: tuple[str, ...]
+    warnings: tuple[str, ...]
+
+
+def offer_project_file(
+    root: Path, global_dir: Path, confirm: Callable[[str], bool | None] | None
+) -> Offered | None:
+    """Ask, where that is needed, what may be taken over from ulak.toml; None without one.
+
+    Raises ConfigError for a file that cannot be used.
+    """
+    warnings: list[str] = []
+    found = _project_layer(
+        root / PROJECT_FILE, PROJECT_ORIGIN, _global_layers(global_dir), warnings
+    )
+    if found is None:
+        return None
+    layer, digest, weakened = found
+    before = {*layer.values, *(("checks",) if layer.checks else ())}
+    _apply_trust(
+        layer, _Approvals(global_dir, root, None), digest, confirm, warnings, weakened
+    )
+    left = {*layer.values, *(("checks",) if layer.checks else ())}
+    return Offered(digest, tuple(sorted(before - left)), tuple(warnings))
 
 
 # TOML text

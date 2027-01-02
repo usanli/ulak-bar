@@ -92,6 +92,19 @@ class UndoChange(ActionBase):
 class SaveNote(ActionBase):
     text: str = ""
     forget: bool = False  # drop the note that has these words
+    unescaped: bool = False  # as in MemoryCommand
+
+
+@dataclass(frozen=True)
+class MemoryCommand(ActionBase):
+    """`MEM <sub> ...`. It has no field named `path`, which would mean a project file."""
+
+    sub: str = ""  # FIND, READ, ADD, CHANGE, DROP, NEW, REWRITE
+    mem_path: str = ""  # as written
+    section: str = ""  # ADD: what stands after `#`
+    words: str = ""  # the rest of the line
+    lines: tuple[str, ...] = ()  # the lines below it
+    unescaped: bool = False  # the chat had turned `<` into `&lt;` in the whole reply
 
 
 @dataclass(frozen=True)
@@ -116,11 +129,19 @@ Action: TypeAlias = (
     | CheckProject
     | UndoChange
     | SaveNote
+    | MemoryCommand
     | ReportProgress
     | Finish
 )
 
 WRITE_ACTIONS = (EditFile, CreateFile, RewriteFile, DeleteFile)
+MEMORY_WRITE_SUBS = frozenset({"ADD", "CHANGE", "DROP", "NEW", "REWRITE"})
+
+
+def is_memory_write(action: Action) -> bool:
+    return isinstance(action, SaveNote) or (
+        isinstance(action, MemoryCommand) and action.sub in MEMORY_WRITE_SUBS
+    )
 
 # Where placeholders are restored. Read-only so that no caller
 # can change the table for everyone else.
@@ -161,6 +182,7 @@ class ActionResult:
     changes: tuple[FileChange, ...] = ()
     exit_code: int | None = None
     duration_s: float | None = None
+    code: str = ""  # why a memory command was refused, as in `memory.messages`
 
 
 ProblemKind: TypeAlias = Literal[
@@ -194,6 +216,7 @@ class ModelReply:
     reply_to: str | None  # normalised echoed turn id, e.g. "t7"; None when missing
     has_sentinels: bool  # at least one sentinel line was seen
     waiting: bool = False  # the only sentinels were an optional REPLY and WAITING
+    unfenced: bool = False  # talk around the commands, but no code fence
 
 
 @dataclass(frozen=True)
@@ -264,6 +287,7 @@ class ToolSpec:
     handle: Callable[[Action, ToolContext], ActionResult] | None = None
     # For "open_line" without `@@ END`: whether the text so far needs the next line too.
     goes_on: Callable[[str], bool] | None = None
+    listed: bool = True  # False: accepted, and not named to the model
 
 
 @dataclass

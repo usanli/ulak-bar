@@ -15,7 +15,7 @@ outline, or a word that says why not:
 `RepoMap.tree` lists a folder with one blank of indentation per level, the
 number of files behind a folder and the number of lines behind a file.
 
-Results per file are cached in `.ulak/cache/outlines.json`, keyed by path,
+Results per file are cached in `cache/outlines.json` of `home.state_dir`, keyed by path,
 size and modification time, and written through `ulak.platform.fileops`.
 
 A file the walk found as a plain regular file (no link, junction or other
@@ -42,7 +42,6 @@ from typing import Any
 from ulak.core.context.ignore import IgnoreRules, _is_link
 from ulak.core.context.outlines import language_of, outline
 from ulak.core.documents import is_document
-from ulak.core.session import ensure_ulak_dir, ulak_dir
 from ulak.core.textfile import TextFileError, TextFileStore
 from ulak.core.types import PolicyRefusal, UlakError
 from ulak.platform import fileops
@@ -486,12 +485,6 @@ class RepoMap:
             # ASCII escapes keep names that are not valid Unicode (lone
             # surrogates) encodable; json.loads restores them.
             payload = json.dumps(data, separators=(",", ":")).encode("ascii")
-            try:
-                self.cache_path.relative_to(ulak_dir(self.root))
-            except ValueError:
-                pass
-            else:
-                ensure_ulak_dir(self.root)
             self.cache_path.parent.mkdir(parents=True, exist_ok=True)
             fileops.atomic_write_bytes(self.cache_path, payload)
         except (OSError, UlakError, ValueError):

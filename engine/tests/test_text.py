@@ -49,7 +49,7 @@ class FirstTextTests(MachineTestCase):
         self.assertEqual(
             headings,
             [
-                "Commands", "Mode", "Project", "The project's instructions (AGENTS.md)", "Files",
+                "Commands", "Memory", "Mode", "What memory holds", "Project", "The project's instructions (AGENTS.md)", "Files",
                 "My message",
             ],
         )  # fmt: skip
@@ -60,9 +60,9 @@ class FirstTextTests(MachineTestCase):
         self.assertTrue(whole.endswith("## My message\ndo the task\n"))
 
     def test_the_commands_of_each_mode(self) -> None:
-        looking = ["READ", "FIND", "TREE", "NOTE", "REPORT"]
+        looking = ["READ", "FIND", "TREE", "MEM", "REPORT"]
         changing = ["READ", "FIND", "TREE", "RUN", "EDIT", "CREATE", "REWRITE", "DELETE"]
-        changing += ["CHECK", "UNDO", "NOTE", "REPORT", "DONE"]
+        changing += ["CHECK", "UNDO", "MEM", "REPORT", "DONE"]
         modes: tuple[tuple[Mode, list[str]], ...] = (
             ("ask", looking), ("plan", looking), ("edit", changing), ("auto", changing),
         )  # fmt: skip
@@ -77,8 +77,11 @@ class FirstTextTests(MachineTestCase):
                 # The short reminder names the same commands.
                 give(machine, "@@ TREE\n")
                 short = repo.text().split("(Commands: ")[1]
+                files, _, memory = short.partition(", and MEM FIND")
+                self.assertTrue(memory)
                 self.assertEqual(
-                    [v for v in re.findall(r"\b[A-Z]{3,}\b", short) if v in changing], verbs
+                    [v for v in re.findall(r"\b[A-Z]{3,}\b", files) if v in changing],
+                    [v for v in verbs if v != "MEM"],
                 )
 
     def test_the_example_is_a_reply_ulak_understands(self) -> None:
@@ -302,7 +305,7 @@ class PromptTests(unittest.TestCase):
 
     def test_names_of_the_menu_are_the_tools(self) -> None:
         short = prompts.render("short_change", turn_id="t2", reply_chars="9")
-        for spec in ToolRegistry.discover().all():
+        for spec in (s for s in ToolRegistry.discover().all() if s.listed):
             self.assertRegex(short, rf"\b{spec.verb}\b")
 
     def test_a_fence_is_longer_than_those_inside(self) -> None:

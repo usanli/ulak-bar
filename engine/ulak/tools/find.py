@@ -82,7 +82,7 @@ from ulak.core.types import (
 )
 from ulak.platform.paths import long_path, strip_decoration
 from ulak.tools import take_token
-from ulak.tools.context import ToolContext, with_close_paths
+from ulak.tools.context import ToolContext, memory_hint, with_close_paths
 from ulak.tools.tree import _directories
 
 # Characters of a matching line shown in a result (a window around the match).
@@ -398,7 +398,8 @@ def _listed(
     shown = "/".join(parts) or "."
     if kind == "missing":
         message = f"{scope.rel} does not exist"
-        notes.append(with_close_paths(message, scope.rel, _existing_paths(ctx)))
+        hint = memory_hint(scope.rel, "FIND", ctx.memory.enabled)
+        notes.append(with_close_paths(message, scope.rel, _existing_paths(ctx)) + hint)
         return [], False
     if kind == "link":
         notes.append(f"{shown} is a link to a directory, which FIND does not follow")

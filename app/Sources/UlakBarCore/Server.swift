@@ -115,6 +115,16 @@ public final class Server: @unchecked Sendable {
             ReviewResult.self, from: try await call("/api/review", body, timeout: 400))
     }
 
+    public func memory() async throws -> Memory {
+        try JSONDecoder().decode(Memory.self, from: try await call("/api/memory", nil))
+    }
+
+    /// What the user does on the Memory page; the answer has a `note`, `text` or `path`.
+    public func memory(_ action: String, _ values: [String: Any]) async throws -> MemoryAnswer {
+        let body = values.merging(["action": action]) { _, new in new }
+        return try JSONDecoder().decode(MemoryAnswer.self, from: try await call("/api/memory", body))
+    }
+
     private func call(_ path: String, _ body: [String: Any]?, timeout: Double = 60) async throws -> Data {
         guard let url = URL(string: path, relativeTo: base) else { throw ServerError("bad path") }
         var request = URLRequest(url: url, timeoutInterval: timeout)

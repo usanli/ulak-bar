@@ -15,6 +15,8 @@ from ulak.core.session import (
     Session,
     SessionState,
     SessionSummary,
+    prune,
+    sessions_dir,
 )
 from ulak.core.types import (
     ActionResult,
@@ -144,9 +146,8 @@ class SessionTestCase(unittest.TestCase):
 class CreateTests(SessionTestCase):
     def test_create_makes_layout(self) -> None:
         session = _create(self.root)
-        ulak_dir = self.root / ".ulak"
-        self.assertEqual((ulak_dir / ".gitignore").read_bytes(), b"*\n")
-        self.assertEqual(session.dir, ulak_dir / "sessions" / session.id)
+        self.assertEqual(session.dir, sessions_dir(self.root) / session.id)
+        self.assertEqual(list(self.root.iterdir()), [])
         self.assertEqual(session.root, self.root)
         self.assertTrue((session.dir / "turns").is_dir())
         self.assertTrue((session.dir / "objects").is_dir())
@@ -162,12 +163,6 @@ class CreateTests(SessionTestCase):
         self.assertEqual(session.state.max_turns, 20)
         self.assertEqual(session.state.turn, 0)
         self.assertIsNone(session.state.submission)
-
-    def test_create_keeps_existing_gitignore(self) -> None:
-        (self.root / ".ulak").mkdir()
-        (self.root / ".ulak" / ".gitignore").write_bytes(b"custom\n")
-        _create(self.root)
-        self.assertEqual((self.root / ".ulak" / ".gitignore").read_bytes(), b"custom\n")
 
     def test_session_id_format(self) -> None:
         session = _create(self.root)
@@ -208,7 +203,7 @@ class CreateTests(SessionTestCase):
                 max_turns=1,
                 now=T0,
             )
-        sessions = self.root / ".ulak" / "sessions"
+        sessions = sessions_dir(self.root)
         self.assertEqual(list(sessions.iterdir()) if sessions.exists() else [], [])
 
     def test_lone_surrogate_task_roundtrips(self) -> None:
@@ -511,11 +506,24 @@ class EventTests(SessionTestCase):
             list(session.events())
 
 
+class PruneTests(SessionTestCase):
+    def test_old_and_surplus_sessions_go_and_the_open_one_stays(self) -> None:
+        made = [_create(self.root, now=T0 + timedelta(hours=n)) for n in range(54)]
+        for n, session in enumerate(made):
+            os.utime(session.dir / "state.json", (1_000_000 + n, 1_000_000 + n))
+        gone = prune(self.root, made[0].id, now=1_000_100)
+        self.assertEqual(sorted(gone), sorted(s.id for s in made[1:5]))
+        self.assertTrue(made[0].dir.is_dir())
+        gone = prune(self.root, made[0].id, now=1_000_050 + 90 * 86_400)
+        self.assertEqual(len(gone), 45)
+        self.assertEqual(len(Session.list_sessions(self.root)), 5)
+
+
 class ListTests(SessionTestCase):
     def test_list_sessions_ignores_foreign_entries(self) -> None:
         a = _create(self.root)
-        (self.root / ".ulak" / "sessions" / "notes").mkdir()
-        (self.root / ".ulak" / "sessions" / "README.txt").write_bytes(b"x")
+        (sessions_dir(self.root) / "notes").mkdir()
+        (sessions_dir(self.root) / "README.txt").write_bytes(b"x")
         # Shaped like an id but with an impossible date, holding a readable state.
         b = _create(self.root, now=T0 + timedelta(hours=1))
         bad_id = "20261399T999999Z-abcd"

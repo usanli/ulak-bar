@@ -28,12 +28,37 @@ public struct ServerState: Decodable, Equatable {
         public var kind: String
         public var text: String
         public var letters: [String]
-        public init(id: Int, kind: String, text: String, letters: [String]) {
+        /// What the buttons say, and the window, when it is not about a command.
+        public var titles: [String: String]?
+        public var title: String?
+        public init(
+            id: Int, kind: String, text: String, letters: [String],
+            titles: [String: String]? = nil, title: String? = nil
+        ) {
             self.id = id
             self.kind = kind
             self.text = text
             self.letters = letters
+            self.titles = titles
+            self.title = title
         }
+    }
+
+    /// How the last message ended: `done`, `memory` (the reply only kept something) or `stopped`.
+    public struct Ended: Decodable, Equatable {
+        /// The turn whose reply ended it.
+        public var turn: String
+        public var how: String
+        public init(turn: String, how: String) { (self.turn, self.how) = (turn, how) }
+    }
+
+    /// The memory of the open folder, in short.
+    public struct Kept: Decodable, Equatable {
+        public var project: Memory.Project?
+        /// The changes of this chat.
+        public var writes: Int
+        /// What is to be tidied.
+        public var upkeep: Int
     }
 
     public var root: String
@@ -45,11 +70,13 @@ public struct ServerState: Decodable, Equatable {
     public var relay: Relay?
     public var request: String?
     public var prompt: Prompt?
+    public var ended: Ended?
+    public var memory: Kept?
 
     public init(
         root: String, needsFolder: Bool = false, phase: String, busy: Bool = false,
         waiting: Bool = false, session: Session? = nil, relay: Relay? = nil,
-        request: String? = nil, prompt: Prompt? = nil
+        request: String? = nil, prompt: Prompt? = nil, ended: Ended? = nil
     ) {
         self.root = root
         self.needsFolder = needsFolder
@@ -60,15 +87,16 @@ public struct ServerState: Decodable, Equatable {
         self.relay = relay
         self.request = request
         self.prompt = prompt
+        self.ended = ended
     }
 
     enum CodingKeys: String, CodingKey {
-        case root, phase, busy, waiting, session, relay, request, prompt
+        case root, phase, busy, waiting, session, relay, request, prompt, ended, memory
         case needsFolder = "needs_folder"
     }
 }
 
-/// Something ulak shows: `kind` is prose, notice, warning or error.
+/// Something ulak shows: `kind` is prose, notice, warning, error or memory.
 public struct Block: Decodable, Equatable {
     public var seq: Int
     public var kind: String
